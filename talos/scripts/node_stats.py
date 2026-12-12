@@ -20,6 +20,7 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 NODES_FILE = "talos/nodes.yaml"
 BUSY_FIELDS = ("user", "nice", "system", "irq", "softIrq", "steal")
@@ -122,6 +123,27 @@ def load_nodes(path: str, selector: str) -> list[dict]:
     return picked
 
 
+def resolve_endpoint(node: dict) -> str:
+    """解析节点 talosctl endpoint：显式覆盖 > talnet 实时解析 > nodes.yaml address。
+
+    tailnet IP 在拆建时不是稳定事实（见 talnet-ip.py 头注），禁止只靠写死的
+    地址；nodes.yaml 里也不要回填 talos_endpoint 字段当真源。"""
+    explicit = node.get("talos_endpoint")
+    if explicit:
+        return str(explicit)
+    try:
+        cp = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("talnet-ip.py")), node["name"]],
+            capture_output=True, text=True, timeout=30,
+        )
+        ip = cp.stdout.strip()
+        if cp.returncode == 0 and ip:
+            return ip
+    except Exception:  # noqa: BLE001 - 解析失败走 address 兜底
+        pass
+    return str(node.get("address") or node.get("public_ip") or "")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Talos 节点 CPU/内存只读巡检")
     ap.add_argument("--node", default="all", help="节点名或 all")
@@ -132,10 +154,14 @@ def main(argv: list[str]) -> int:
 
     results = []
     for node in load_nodes(args.nodes_file, args.node):
+        endpoint = ""
         try:
-            results.append({"node": node["name"], **collect(node["talos_endpoint"], args.interval)})
+            endpoint = resolve_endpoint(node)
+            if not endpoint:
+                raise RuntimeError(f"no endpoint resolvable for {node['name']}")
+            results.append({"node": node["name"], **collect(endpoint, args.interval)})
         except Exception as exc:  # noqa: BLE001
-            results.append({"node": node["name"], "endpoint": node["talos_endpoint"], "error": str(exc)})
+            results.append({"node": node["name"], "endpoint": endpoint or "unresolved", "error": str(exc)})
 
     if args.json:
         print(json.dumps(results, ensure_ascii=False, indent=2))

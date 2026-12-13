@@ -1,7 +1,5 @@
 creation_rules:
   - path_regex: talos/secrets\.enc\.yaml$
     age: age1jhllwjcch74j4h3p4tuh7exjmfmlk3lxvjhaautqt6rgw5xv0uxs8szp2c
-  - path_regex: apps/.*\.enc\.yaml$
-    age: age1jhllwjcch74j4h3p4tuh7exjmfmlk3lxvjhaautqt6rgw5xv0uxs8szp2c
   - path_regex: talos/patches/tailscale-auth\.enc\.yaml$
     age: age1jhllwjcch74j4h3p4tuh7exjmfmlk3lxvjhaautqt6rgw5xv0uxs8szp2c

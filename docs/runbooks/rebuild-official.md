@@ -1,3 +1,7 @@
+> ⚠️ **已失效（2026-12-13）**：应用层已迁 `k8s-platform`，文中 `apps/`、`clusters/poc/` 均不存在；
+> `talos-rebuild.yml` 已加停用守卫。重建请以 `k8s-platform/clusters/prod` 的 Flux 链为准，
+> 本文仅保留节点层拆建步骤供参考。
+
 # Talos POC 原地拆建（官方链路）
 
 ## 为什么不用 full reset

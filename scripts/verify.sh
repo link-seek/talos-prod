@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 python3 -m unittest discover -s agent/tests
-python3 policy/check_manifests.py talos
 python3 talos/check_nodes.py
 python3 agent/eval/eval.py --selftest >/dev/null
 python3 agent/triage.py --stub --dry-run >/dev/null

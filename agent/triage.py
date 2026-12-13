@@ -38,11 +38,20 @@ class AgentError(Exception):
     pass
 
 
+# Derived subset of link-seek/go-proxy rules.tsv (canonical source).
+# Keep in sync when gateway rules change; this is only the public-
+# comment last-resort mask, the gateway remains authoritative.
 SECRET_PATTERNS = (
     (re.compile(r"(?i)\bauthorization\b\s*[:=]\s*(?:bearer\s+)?[^\s,;]+"), "authorization=***"),
     (re.compile(r"(?i)\b(password|passwd|token|secret|api[_-]?key|access[_-]?key)\b\s*[:=]\s*([^\s,;]+)"), r"\1=***"),
     (re.compile(r"(?i)\b(AK|SK)\s*[:=]\s*([A-Za-z0-9/+=]{16,})"), r"\1=***"),
     (re.compile(r"-----BEGIN [A-Z ]+PRIVATE KEY-----.*?-----END [A-Z ]+PRIVATE KEY-----", re.S), "***PRIVATE KEY***"),
+    (re.compile(r"\bts(?:key-(?:auth|api)|kls)-[A-Za-z0-9_-]{8,}"), "***"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "***"),
+    (re.compile(r"\bLTAI[0-9A-Za-z]{12,24}\b"), "***"),
+    (re.compile(r"\bhf_[A-Za-z0-9]{20,}\b"), "***"),
+    (re.compile(r"\boc_sk_[A-Za-z0-9_-]{16,}\b"), "***"),
+    (re.compile(r"(?i)\b[A-Z][A-Z0-9_]*(?:API_KEY|ACCESS_KEY|SECRET|TOKEN|PASSWORD)=[^\s\"']{12,}"), "***"),
 )
 
 

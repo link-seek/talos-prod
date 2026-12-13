@@ -34,8 +34,13 @@ def main() -> int:
     for n in nodes:
         ip = pick(n["tailscale_hostname"])
         if not ip:
-            missing.append(n["tailscale_hostname"])
-            continue
+            fallback = n.get("public_ip")
+            if fallback:
+                print(f"WARN: tailnet device missing for {n['name']}, falling back to public_ip {fallback}", file=sys.stderr)
+                ip = fallback
+            else:
+                missing.append(n["tailscale_hostname"])
+                continue
         print(f"{n['name']}\t{ip}")
     if missing:
         print("missing tailnet devices: " + ", ".join(missing), file=sys.stderr)

@@ -4,8 +4,7 @@
 
 | 脚本 | 用途 |
 |---|---|
-| `verify.sh` | 本地确定性自检（不需要集群/模型）：清单策略、节点清单、agent selftest |
-| `omnara_cross_cluster_validate.py` | Omnara 跨集群验证矩阵（Talos 上的 Omnara → k3s 机器池） |
+| `verify.sh` | 本地确定性自检（不需要集群/模型）：节点清单、agent 单测/selftest |
 
 ## 约定
 

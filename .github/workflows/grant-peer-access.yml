@@ -97,12 +97,14 @@ jobs:
           set -euo pipefail
           kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
           if [ "$TARGET" = a-self ]; then
-            # 删除 PVC 上的凭据文件（唯一副本），并核对已消失
+            # 真吊销：删绑定与 SA（token 立即失效），再删工作区副本
+            kubectl delete clusterrolebinding a-breakglass-crb --ignore-not-found
+            kubectl -n "$NS" delete sa a-breakglass --ignore-not-found
             POD="$(kubectl -n "$NS" get pod -l app=opencode -o jsonpath='{.items[0].metadata.name}')"
             if [ -n "$POD" ]; then
-              kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'rm -rf /workspace/.a-admin; test ! -e /workspace/.a-admin && echo purged'
+              kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'rm -rf /workspace/.a-admin; test ! -e /workspace/.a-admin && echo "file purged"'
             else
-              echo "WARN: 无 opencode Pod，无法清理 /workspace/.a-admin（PVC 内容仍在，需起 Pod 后补跑 revoke）"
+              echo "WARN: 无 Pod；文件可能仍在 PVC（起 Pod 后补跑），但凭据已失效"
             fi
           else
             kubectl -n "$NS" patch deploy "$DEP" --type=json \
@@ -114,20 +116,27 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$TARGET" = a-self ]; then
-            # A 自签：/tmp/a.kubeconfig 已在 resolve 用 A 的 admin talosconfig 现签生成。
-            # 关键：不能 patch Deployment（Flux 托管，下次对账会抹掉——已实测）；
-            # 也不建 Secret（少一个常驻凭据面），直接写进 /workspace（PVC，Flux 不管内容）。
-            [ -s /tmp/a.kubeconfig ] || { echo "FAIL: /tmp/a.kubeconfig 未生成"; exit 1; }
-            echo "self-signed admin cert SHA256: $(openssl x509 -in <(kubectl config view --raw --minify --kubeconfig /tmp/a.kubeconfig -o jsonpath='{.users[0].user.client-certificate-data}' | base64 -d) -noout -fingerprint -sha256 | cut -d= -f2)"
+            # 不用 talosctl kubeconfig：那是节点上 1 年期 admin 证书，删文件≠吊销（实测 notAfter 一年后仍有效）。
+            # 改用临时 SA + token：默认 2h 过期，且删除 SA/绑定即刻失效，这才是可撤销凭据。
+            # 交付写 /workspace（PVC），不 patch Deployment（Flux 会还原，已实测）。
+            SA=a-breakglass; CRB=a-breakglass-crb; TTL="${BREAKGLASS_TTL:-2h}"
+            kubectl -n "$NS" create sa "$SA" --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create clusterrolebinding "$CRB" --clusterrole=cluster-admin \
+              --serviceaccount="$NS:$SA" --dry-run=client -o yaml | kubectl apply -f -
+            TOKEN="$(kubectl -n "$NS" create token "$SA" --duration="$TTL")"
+            echo "::add-mask::$TOKEN"
+            CA_DATA="$(kubectl -n "$NS" get cm kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' | base64 -w0)"
+            jq -n --arg ca "$CA_DATA" --arg tok "$TOKEN" '{apiVersion:"v1",kind:"Config",clusters:[{name:"a-self",cluster:{server:"https://kubernetes.default.svc",certificate-authority-data:$ca}}],users:[{name:"a-breakglass",user:{token:$tok}}],contexts:[{name:"a-self",context:{cluster:"a-self",user:"a-breakglass"}}],"current-context":"a-self"}' > /tmp/a-self.kubeconfig
+            echo "kubeconfig built via SA token (TTL $TTL)"
             if [ "$MOUNT" = true ]; then
               POD="$(kubectl -n "$NS" get pod -l app=opencode -o jsonpath='{.items[0].metadata.name}')"
               [ -n "$POD" ] || { echo "FAIL: 找不到 opencode Pod"; exit 1; }
               kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'mkdir -p /workspace/.a-admin && chmod 700 /workspace/.a-admin'
-              kubectl -n "$NS" cp -c opencode /tmp/a.kubeconfig "$NS/$POD:/workspace/.a-admin/kubeconfig"
+              kubectl -n "$NS" cp -c opencode /tmp/a-self.kubeconfig "$NS/$POD:/workspace/.a-admin/kubeconfig"
               kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'chmod 600 /workspace/.a-admin/kubeconfig && ls -l /workspace/.a-admin'
-              echo "granted: a-self path=/workspace/.a-admin/kubeconfig (pod=$POD, PVC 持久化)"
+              echo "granted: a-self SA=$SA TTL=$TTL path=/workspace/.a-admin/kubeconfig pod=$POD"
             else
-              echo "granted: a-self (mount=false，未落文件)"
+              echo "granted: a-self SA=$SA token minted (mount=false)"
             fi
             exit 0
           fi
@@ -160,6 +169,14 @@ jobs:
         if: ${{ env.REVOKE != 'true' }}
         run: |
           set -euo pipefail
-          kubectl -n "$NS" get secret "$SECRET" -o name
-          kubectl -n "$NS" get deploy "$DEP" -o jsonpath='{.spec.template.spec.volumes[*].name}{"\n"}'
+          if [ "$TARGET" = a-self ]; then
+            kubectl -n "$NS" get sa a-breakglass -o name
+            kubectl get clusterrolebinding a-breakglass-crb -o name
+            POD="$(kubectl -n "$NS" get pod -l app=opencode -o jsonpath='{.items[0].metadata.name}')"
+            kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'ls -l /workspace/.a-admin/kubeconfig'
+            echo "verify: a-self SA+binding present, kubeconfig delivered"
+          else
+            kubectl -n "$NS" get secret "$SECRET" -o name
+            kubectl -n "$NS" get deploy "$DEP" -o jsonpath='{.spec.template.spec.volumes[*].name}{"\n"}'
+          fi
           kubectl -n "$NS" get pods -o wide --no-headers | head -3

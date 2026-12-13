@@ -97,17 +97,12 @@ jobs:
           set -euo pipefail
           kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
           if [ "$TARGET" = a-self ]; then
-            # 精确摘除 a-admin volume 与 mount（jq 算索引，不动其他卷；未挂载则跳过）
-            if kubectl -n "$NS" get deploy "$DEP" -o json > /tmp/dep.json 2>/dev/null && command -v jq >/dev/null; then
-              REMOVALS="$(jq -c '[ (.spec.template.spec.containers[0].volumeMounts // []) | to_entries[] | select(.value.name=="a-admin") | {op:"remove", path:("/spec/template/spec/containers/0/volumeMounts/" + (.key|tostring))} ] + [ (.spec.template.spec.volumes // []) | to_entries[] | select(.value.name=="a-admin") | {op:"remove", path:("/spec/template/spec/volumes/" + (.key|tostring))} ]' /tmp/dep.json)"
-              if [ "$REMOVALS" != "[]" ] && [ -n "$REMOVALS" ]; then
-                kubectl -n "$NS" patch deploy "$DEP" --type=json -p "$REMOVALS"
-                kubectl -n "$NS" rollout status deploy/"$DEP" --timeout=5m || true
-              else
-                echo "a-admin volume/mount not present, nothing to unmount"
-              fi
+            # 删除 PVC 上的凭据文件（唯一副本），并核对已消失
+            POD="$(kubectl -n "$NS" get pod -l app=opencode -o jsonpath='{.items[0].metadata.name}')"
+            if [ -n "$POD" ]; then
+              kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'rm -rf /workspace/.a-admin; test ! -e /workspace/.a-admin && echo purged'
             else
-              echo "WARN: 无法读取 deploy 或缺少 jq，跳过摘除卷（secret 已删，凭据本身已失效）"
+              echo "WARN: 无 opencode Pod，无法清理 /workspace/.a-admin（PVC 内容仍在，需起 Pod 后补跑 revoke）"
             fi
           else
             kubectl -n "$NS" patch deploy "$DEP" --type=json \
@@ -119,19 +114,21 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$TARGET" = a-self ]; then
-            # A 自签：/tmp/a.kubeconfig 已在 resolve 步骤用 A 的 admin talosconfig 现签生成
+            # A 自签：/tmp/a.kubeconfig 已在 resolve 用 A 的 admin talosconfig 现签生成。
+            # 关键：不能 patch Deployment（Flux 托管，下次对账会抹掉——已实测）；
+            # 也不建 Secret（少一个常驻凭据面），直接写进 /workspace（PVC，Flux 不管内容）。
             [ -s /tmp/a.kubeconfig ] || { echo "FAIL: /tmp/a.kubeconfig 未生成"; exit 1; }
             echo "self-signed admin cert SHA256: $(openssl x509 -in <(kubectl config view --raw --minify --kubeconfig /tmp/a.kubeconfig -o jsonpath='{.users[0].user.client-certificate-data}' | base64 -d) -noout -fingerprint -sha256 | cut -d= -f2)"
-            kubectl -n "$NS" create secret generic "$SECRET" \
-              --from-file=kubeconfig=/tmp/a.kubeconfig --dry-run=client -o yaml | kubectl apply -f -
             if [ "$MOUNT" = true ]; then
-              # 独立路径挂载：/root/.a-admin/kubeconfig；不设 KUBECONFIG，默认身份仍是专用 SA
-              kubectl -n "$NS" patch deploy "$DEP" --type=strategic -p \
-                "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"opencode\",\"volumeMounts\":[{\"name\":\"a-admin\",\"mountPath\":\"/root/.a-admin\",\"readOnly\":true}]}],\"volumes\":[{\"name\":\"a-admin\",\"secret\":{\"secretName\":\"$SECRET\",\"defaultMode\":384}}]}}}}" \
-                --dry-run=client -o yaml | kubectl apply -f -
-              kubectl -n "$NS" rollout status deploy/"$DEP" --timeout=5m || true
+              POD="$(kubectl -n "$NS" get pod -l app=opencode -o jsonpath='{.items[0].metadata.name}')"
+              [ -n "$POD" ] || { echo "FAIL: 找不到 opencode Pod"; exit 1; }
+              kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'mkdir -p /workspace/.a-admin && chmod 700 /workspace/.a-admin'
+              kubectl -n "$NS" cp -c opencode /tmp/a.kubeconfig "$NS/$POD:/workspace/.a-admin/kubeconfig"
+              kubectl -n "$NS" exec "$POD" -c opencode -- sh -c 'chmod 600 /workspace/.a-admin/kubeconfig && ls -l /workspace/.a-admin'
+              echo "granted: a-self path=/workspace/.a-admin/kubeconfig (pod=$POD, PVC 持久化)"
+            else
+              echo "granted: a-self (mount=false，未落文件)"
             fi
-            echo "granted: a-self (A admin, self-signed) secret=$SECRET mounted=$MOUNT path=/root/.a-admin/kubeconfig"
             exit 0
           fi
           if [ "$SCOPE" = admin ]; then SRC="$B_KUBECONFIG_ADMIN_B64"; else SRC="$B_KUBECONFIG_DEPLOY_B64"; fi

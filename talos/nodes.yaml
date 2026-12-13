@@ -54,3 +54,13 @@ nodes:
   tailscale_hostname: talos-dxp-hrb
   node_cidr: 10.0.0.0/24
   cluster_endpoint: https://121.37.127.178:6443
+# ali-sz：阿里云深圳 worker（edge），2026-12 补声明；install_disk 未实测（API 记为 /dev/xvda，Talos 内通常 /dev/vda），对该节点 apply/reinstall 前必须先以 talosctl get disks 核实。
+- name: talos-ali-sz
+  role: worker
+  arch: amd64
+  address: 172.30.185.26
+  public_ip: 120.77.76.20
+  install_disk: /dev/vda
+  tailscale_hostname: talos-ali-sz
+  node_cidr: 172.30.185.0/24
+  cluster_endpoint: https://121.37.127.178:6443

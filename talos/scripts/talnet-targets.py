@@ -11,7 +11,9 @@ import yaml
 
 
 def main() -> int:
-    status_path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/ts.json"
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    allow_missing = "--allow-missing" in sys.argv
+    status_path = args[0] if args else "/tmp/ts.json"
     ts = json.load(open(status_path))
     peers = list((ts.get("Peer") or {}).values())
     self_node = ts.get("Self") or {}
@@ -34,13 +36,11 @@ def main() -> int:
     for n in nodes:
         ip = pick(n["tailscale_hostname"])
         if not ip:
-            fallback = n.get("public_ip")
-            if fallback:
-                print(f"WARN: tailnet device missing for {n['name']}, falling back to public_ip {fallback}", file=sys.stderr)
-                ip = fallback
-            else:
-                missing.append(n["tailscale_hostname"])
+            if allow_missing:
+                print(f"WARN: tailnet device missing for {n['name']} ({n['tailscale_hostname']}), skipping", file=sys.stderr)
                 continue
+            missing.append(n["tailscale_hostname"])
+            continue
         print(f"{n['name']}\t{ip}")
     if missing:
         print("missing tailnet devices: " + ", ".join(missing), file=sys.stderr)

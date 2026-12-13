@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           tailscale status --json > /tmp/ts.json
-          python3 talos/scripts/talnet-targets.py /tmp/ts.json > /tmp/targets.tsv
+          python3 talos/scripts/talnet-targets.py --allow-missing /tmp/ts.json > /tmp/targets.tsv
           fail=0
           while IFS=$'\t' read -r n ep; do
             echo "== $n ($ep) =="
@@ -68,6 +68,9 @@ jobs:
               echo "DRIFT $n"; echo "$out" | head -40; fail=1
             fi
           done < /tmp/targets.tsv
+          checked=$(wc -l < /tmp/targets.tsv)
+          expected=$(python3 -c "import yaml;print(len(yaml.safe_load(open('talos/nodes.yaml'))['nodes']))")
+          if [ "$checked" -lt "$expected" ]; then echo "INCOMPLETE: checked $checked/$expected nodes (missing tailnet devices warned above)"; fail=1; fi
           exit $fail
       - name: health
         run: |

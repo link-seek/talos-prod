@@ -14,32 +14,44 @@ A **整机全毁**不适用本流程——那是 ops 冷备的职责。
 ## 步骤
 
 ```bash
-# 1) 签发（A 自签，凭据来自 A 的 admin talosconfig）
+# 1) 签发（临时 SA + 2h token，写进工作区 PVC）
 gh workflow run grant-peer-access.yml --repo link-seek/talos-prod \
   -f target=a-self -f scope=admin -f mount=true -f revoke=false
 
-# 2) 使用（必须显式指定 kubeconfig，默认身份仍是专用 SA）
+# 2) 使用（必须显式指定；默认身份仍是专用 SA）
 kubectl --kubeconfig /workspace/.a-admin/kubeconfig get nodes
 kubectl --kubeconfig /workspace/.a-admin/kubeconfig get ks -n flux-system
 
-# 3) 吊销（用完立刻执行）
+# 3) 吊销（删绑定与 SA，token 立即失效，再删文件）
 gh workflow run grant-peer-access.yml --repo link-seek/talos-prod \
   -f target=a-self -f scope=admin -f mount=true -f revoke=true
 ```
 
-## 为什么落在 /workspace 而不是挂载 Deployment
+## 为什么不用 talosctl kubeconfig（重要）
 
-- Deployment 由 Flux 托管：**任何直接 patch 的卷/挂载都会在下一次对账被抹掉**（2026-12-13 实测，
-  签发成功 5 分钟内被还原，Pod 里根本看不到文件）。
-- `/workspace` 是 PVC（`opencode-work`），Flux 不管 PVC 内容，能稳定承载这种「临时凭据文件」。
-- 也不建 Secret：少一个常驻凭据面，凭据只存在于工作区一个 600 权限文件里。
+`talosctl kubeconfig` 只是把节点上那张 **1 年期** admin 证书下载下来（实测 `notAfter` 一年后），
+**删除文件不等于吊销**——任何复制过它的人在这一年里都仍是 cluster-admin。
+因此 a-self 改用 **临时 ServiceAccount + token**：
 
-## 安全边界与审计
+| 维度 | 1 年 admin 证书 | 临时 SA + token（当前实现） |
+|---|---|---|
+| 有效期 | 1 年 | 默认 2h（`BREAKGLASS_TTL` 可调） |
+| 吊销 | 只能靠轮换 CA | **删 SA / 删绑定即刻失效** |
+| 留痕 | 无 | GitHub Actions 运行记录 |
 
-- 凭据由 A 的 admin talosconfig **现场签发**，不读任何外部长期凭据；
-- 默认身份不变（专用 SA），凭据必须显式 `--kubeconfig` 指定；
-- 忘记吊销的检查：`kubectl exec` 进 Pod 后 `ls /workspace/.a-admin` 应为 No such file；
-- 全部签发/使用/吊销均留 GitHub Actions 运行记录。
+## 为什么不挂载到 Deployment
+
+Deployment 由 Flux 托管：任何直接 patch 的卷/挂载都会在下一次对账被抹掉
+（2026-12-13 实测：签发成功 5 分钟内即被还原，Pod 里看不到文件）。
+`/workspace` 是 PVC（`opencode-work`），Flux 不管 PVC 内容，能稳定承载临时凭据文件，
+且不引入 Secret——凭据只存在于工作区一个 600 权限文件里。
+
+## 审计
+
+- 凭据：`kubectl get clusterrolebinding a-breakglass-crb` 与 `kubectl -n opencode-xieyucheng get sa a-breakglass`
+  都应为 NotFound（吊销后）；
+- 文件：进 Pod 后 `ls /workspace/.a-admin` 应为 No such file；
+- 每次签发/吊销都有对应 Actions run 可查（run 名含 grant-peer-access）。
 
 ## 与 ops 冷备的关系
 

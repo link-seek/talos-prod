@@ -54,6 +54,11 @@ def main() -> int:
         if ip:
             print(ip)
             return 0
+    fallback = node.get("address")
+    if fallback:
+        print(f"WARN: tailnet device not found for {host}, falling back to LAN address {fallback} (requires an approved subnet route)", file=sys.stderr)
+        print(fallback)
+        return 0
     print(f"tailnet device not found: {host}", file=sys.stderr)
     return 1
 

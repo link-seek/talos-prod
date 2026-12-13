@@ -52,6 +52,12 @@ while IFS=$'\t' read -r name role disk ts_host; do
   [ "$role" = "worker" ] && out_type="worker"
 
   # Tailscale 扩展环境：key 从 Secret 注入，hostname 按节点写死。
+  # poc-cp 额外做子网路由器：广告其所在 LAN(192.168.1.0/24)，供 runner 经尾网够到
+  # 尚未入网的节点（如 hw41 重装后）完成首次完整配置应用；路由需在控制台批准后才生效。
+  ts_extra_args="--accept-dns=false"
+  if [ "$name" = "host-192-168-1-76" ]; then
+    ts_extra_args="--accept-dns=false --advertise-routes=192.168.1.0/24"
+  fi
   cat > "$OUT_DIR/ts-$name.yaml" <<EOF
 apiVersion: v1alpha1
 kind: ExtensionServiceConfig
@@ -60,7 +66,7 @@ environment:
   - TS_AUTHKEY=$TS_AUTHKEY
   - TS_HOSTNAME=$ts_host
   - TS_AUTH_ONCE=false
-  - TS_EXTRA_ARGS=--accept-dns=false
+  - TS_EXTRA_ARGS=$ts_extra_args
 EOF
 
   # T1（#110）：etcd advertisedSubnets 只对 controlplane 生效。

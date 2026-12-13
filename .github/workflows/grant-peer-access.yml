@@ -101,6 +101,8 @@ jobs:
             for NSX in "$NS" flux-system; do
               kubectl delete clusterrolebinding a-breakglass-crb --ignore-not-found 2>/dev/null || true
               kubectl delete clusterrolebinding a-breakglass-view --ignore-not-found 2>/dev/null || true
+              kubectl delete clusterrolebinding a-breakglass-nodes-read --ignore-not-found 2>/dev/null || true
+              kubectl delete clusterrole a-breakglass-nodes-read --ignore-not-found 2>/dev/null || true
               kubectl -n "$NSX" delete rolebinding a-breakglass-flux --ignore-not-found 2>/dev/null || true
               kubectl -n "$NSX" delete role a-breakglass-flux --ignore-not-found 2>/dev/null || true
               kubectl -n "$NSX" delete sa a-breakglass --ignore-not-found 2>/dev/null || true
@@ -133,6 +135,11 @@ jobs:
                 --serviceaccount="$SA_NS:$SA" --dry-run=client -o yaml | kubectl apply -f -
             else
               kubectl create clusterrolebinding a-breakglass-view --clusterrole=view \
+                --serviceaccount="$SA_NS:$SA" --dry-run=client -o yaml | kubectl apply -f -
+              # view 不含 nodes；抢修必须能看节点状态 -> 单独一个最小 ClusterRole
+              kubectl create clusterrole a-breakglass-nodes-read --verb=get,list \
+                --resource=nodes --dry-run=client -o yaml | kubectl apply -f -
+              kubectl create clusterrolebinding a-breakglass-nodes-read --clusterrole=a-breakglass-nodes-read \
                 --serviceaccount="$SA_NS:$SA" --dry-run=client -o yaml | kubectl apply -f -
               kubectl -n flux-system create role a-breakglass-flux \
                 --verb=get,list,watch,patch,update \

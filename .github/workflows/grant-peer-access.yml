@@ -144,7 +144,7 @@ jobs:
             TOKEN="$(kubectl -n "$SA_NS" create token "$SA" --duration="$TTL")"
             echo "::add-mask::$TOKEN"
             CA_DATA="$(kubectl -n "$NS" get cm kube-root-ca.crt -o jsonpath='{.data.ca\.crt}' | base64 -w0)"
-            jq -n --arg ca "$CA_DATA" --arg tok "$TOKEN" '{apiVersion:"v1",kind:"Config",clusters:[{name:"a-self",cluster:{server:"https://kubernetes.default.svc",certificate-authority-data:$ca}}],users:[{name:"a-breakglass",user:{token:$tok}}],contexts:[{name:"a-self",context:{cluster:"a-self",user:"a-breakglass"}}],"current-context":"a-self"}' > /tmp/a-self.kubeconfig
+            jq -n --arg ca "$CA_DATA" --arg tok "$TOKEN" '{apiVersion:"v1",kind:"Config",clusters:[{name:"a-self",cluster:{server:"https://kubernetes.default.svc","certificate-authority-data":$ca}}],users:[{name:"a-breakglass",user:{token:$tok}}],contexts:[{name:"a-self",context:{cluster:"a-self",user:"a-breakglass"}}],"current-context":"a-self"}' > /tmp/a-self.kubeconfig
             echo "kubeconfig built (scope=$SCOPE, SA=$SA_NS/$SA, TTL $TTL)"
             if [ "$MOUNT" = true ]; then
               POD="$(kubectl -n "$NS" get pod -l app=opencode -o jsonpath='{.items[0].metadata.name}')"

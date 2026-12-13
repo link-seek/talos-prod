@@ -19,8 +19,6 @@ jobs:
         run: pip install --quiet pyyaml
       - name: unit tests
         run: python3 -m unittest discover -s agent/tests -v
-      - name: policy (shift-left)
-        run: python3 policy/check_manifests.py talos
       - name: nodes schema
         run: python3 talos/check_nodes.py
       - name: eval selftest

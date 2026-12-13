@@ -29,6 +29,13 @@ jobs:
       OUT_DIR: out
     steps:
       - uses: actions/checkout@v4
+      - name: DISABLED — 仍引用已删除的 apps/clusters 路径
+        run: |
+          echo "::error::talos-rebuild 已停用：PR #208 已把 apps/clusters/addons 迁到 k8s-platform，"
+          echo "::error::本 workflow 仍 apply clusters/poc/*（文件已不存在），触发会在 etcd bootstrap 之后失败，"
+          echo "::error::留下半建成集群。重建请走 k8s-platform 的 clusters/prod Flux 链；"
+          echo "::error::详见 docs/runbooks/rebuild-official.md 顶部横幅。重写本 workflow 后再移除本守卫。"
+          exit 1
       - name: install tools
         run: |
           set -euo pipefail

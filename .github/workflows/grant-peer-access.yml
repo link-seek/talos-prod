@@ -2,6 +2,10 @@ name: grant-peer-access
 # 授予"对端操作能力"（可重复执行，用于轮换/撤销）。
 #   target=a-opencode : 把 B 的 kubeconfig 给 A 集群里的 opencode（让 A 能修 B）
 #   target=b-opsoc    : 把 B 的 app-deploy kubeconfig 给 ops-oc（让维护台有日常权限）
+#   target=a-self     : A 自签 admin，供 A 内 opencode 抢修 A 自身（冷封存 ops 的前置：
+#                       A 不依赖任何外部维护台即可自救）。凭据从 A 的 admin talosconfig
+#                       现签，落在独立路径 /root/.a-admin（不动默认身份 SA、不改 KUBECONFIG），
+#                       用完 revoke=true 删除。
 # scope=deploy : B app-deploy（推荐：ops-oc ns 写 + 全局只读）
 # scope=admin  : B admin（仅救援用，用完请撤销）
 # 凭据只在 runner 内存里解码，写入集群 Secret；日志不打印内容。
@@ -9,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: "a-opencode | b-opsoc"
+        description: "a-opencode | b-opsoc | a-self"
         type: choice
-        options: [a-opencode, b-opsoc]
+        options: [a-opencode, b-opsoc, a-self]
         required: true
       scope:
         description: "deploy | admin"
@@ -78,6 +82,7 @@ jobs:
           case "$TARGET" in
             a-opencode) NS=opencode-xieyucheng; DEP=opencode; SECRET=b-kubeconfig ;;
             b-opsoc)    NS=ops-oc; DEP=ops-oc; SECRET=ops-oc-deploy-kubeconfig ;;
+            a-self)     NS=opencode-xieyucheng; DEP=opencode; SECRET=a-admin-kubeconfig ;;
             *) echo "FAIL: unknown target"; exit 1 ;;
           esac
           {
@@ -91,13 +96,44 @@ jobs:
         run: |
           set -euo pipefail
           kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
-          kubectl -n "$NS" patch deploy "$DEP" --type=json \
-            -p '[{"op":"remove","path":"/spec/template/spec/volumes/-","value":{}}]' 2>/dev/null || true
-          echo "revoked: secret $SECRET deleted"
+          if [ "$TARGET" = a-self ]; then
+            # 精确摘除 a-admin volume 与 mount（jq 算索引，不动其他卷；未挂载则跳过）
+            if kubectl -n "$NS" get deploy "$DEP" -o json > /tmp/dep.json 2>/dev/null && command -v jq >/dev/null; then
+              REMOVALS="$(jq -c '[ (.spec.template.spec.containers[0].volumeMounts // []) | to_entries[] | select(.value.name=="a-admin") | {op:"remove", path:("/spec/template/spec/containers/0/volumeMounts/" + (.key|tostring))} ] + [ (.spec.template.spec.volumes // []) | to_entries[] | select(.value.name=="a-admin") | {op:"remove", path:("/spec/template/spec/volumes/" + (.key|tostring))} ]' /tmp/dep.json)"
+              if [ "$REMOVALS" != "[]" ] && [ -n "$REMOVALS" ]; then
+                kubectl -n "$NS" patch deploy "$DEP" --type=json -p "$REMOVALS"
+                kubectl -n "$NS" rollout status deploy/"$DEP" --timeout=5m || true
+              else
+                echo "a-admin volume/mount not present, nothing to unmount"
+              fi
+            else
+              echo "WARN: 无法读取 deploy 或缺少 jq，跳过摘除卷（secret 已删，凭据本身已失效）"
+            fi
+          else
+            kubectl -n "$NS" patch deploy "$DEP" --type=json \
+              -p '[{"op":"remove","path":"/spec/template/spec/volumes/-","value":{}}]' 2>/dev/null || true
+          fi
+          echo "revoked: $TARGET secret=$SECRET removed"
       - name: grant
         if: ${{ env.REVOKE != 'true' }}
         run: |
           set -euo pipefail
+          if [ "$TARGET" = a-self ]; then
+            # A 自签：/tmp/a.kubeconfig 已在 resolve 步骤用 A 的 admin talosconfig 现签生成
+            [ -s /tmp/a.kubeconfig ] || { echo "FAIL: /tmp/a.kubeconfig 未生成"; exit 1; }
+            echo "self-signed admin cert SHA256: $(openssl x509 -in <(kubectl config view --raw --minify --kubeconfig /tmp/a.kubeconfig -o jsonpath='{.users[0].user.client-certificate-data}' | base64 -d) -noout -fingerprint -sha256 | cut -d= -f2)"
+            kubectl -n "$NS" create secret generic "$SECRET" \
+              --from-file=kubeconfig=/tmp/a.kubeconfig --dry-run=client -o yaml | kubectl apply -f -
+            if [ "$MOUNT" = true ]; then
+              # 独立路径挂载：/root/.a-admin/kubeconfig；不设 KUBECONFIG，默认身份仍是专用 SA
+              kubectl -n "$NS" patch deploy "$DEP" --type=strategic -p \
+                "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"opencode\",\"volumeMounts\":[{\"name\":\"a-admin\",\"mountPath\":\"/root/.a-admin\",\"readOnly\":true}]}],\"volumes\":[{\"name\":\"a-admin\",\"secret\":{\"secretName\":\"$SECRET\",\"defaultMode\":384}}]}}}}" \
+                --dry-run=client -o yaml | kubectl apply -f -
+              kubectl -n "$NS" rollout status deploy/"$DEP" --timeout=5m || true
+            fi
+            echo "granted: a-self (A admin, self-signed) secret=$SECRET mounted=$MOUNT path=/root/.a-admin/kubeconfig"
+            exit 0
+          fi
           if [ "$SCOPE" = admin ]; then SRC="$B_KUBECONFIG_ADMIN_B64"; else SRC="$B_KUBECONFIG_DEPLOY_B64"; fi
           [ -n "$SRC" ] || { echo "FAIL: 缺少对应 Secret（B_KUBECONFIG_${SCOPE}_B64）"; exit 1; }
           printf '%s' "$SRC" | base64 -d > /tmp/b.kubeconfig

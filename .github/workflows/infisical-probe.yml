@@ -57,7 +57,7 @@ jobs:
             | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sorted((d.get("data") or {}).keys()))' || true
           echo "=== 服务健康 ==="
           kubectl -n "$NS" port-forward svc/infisical 18080:8080 >/tmp/pf.log 2>&1 &
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             if curl -sf -m 3 -o /dev/null http://127.0.0.1:18080/api/status; then break; fi
             sleep 2
           done

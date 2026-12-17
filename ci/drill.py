@@ -70,11 +70,11 @@ def wait(cmd, timeout, msg):
     fatal("超时: " + msg)
 
 
-def api(m, p, b=None, t=None, base=None):
+def api(m, p, b=None, token=None, base=None):
     d = json.dumps(b).encode() if b is not None else None
     req = urllib.request.Request((base or API) + p, data=d, method=m,
                                  headers={"Content-Type": "application/json",
-                                          **({"Authorization": "Bearer " + t} if t else {})})
+                                          **({"Authorization": "Bearer " + token} if token else {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"{}")

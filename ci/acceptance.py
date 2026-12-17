@@ -157,6 +157,26 @@ def check_soak():
     add("G6", "soak ≥7 天（已迁应用）", "PASS" if worst >= 7 else "PENDING",
         f"min={worst}d " + " ".join(rows))
 
+
+def check_g6_rbac():
+    ns_list = ("ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng",
+               "opencode-yingxin", "poc-demo")
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        add("G6", "G6 app-deployer 不可写 secret（7 ns）", "SKIP", "未启用集群检查")
+        return
+    bad = []
+    for ns in ns_list:
+        out = subprocess.run(["kubectl", "auth", "can-i", "create", "secrets", "-n", ns,
+                              "--as=system:serviceaccount:kube-system:app-deployer"],
+                             capture_output=True, text=True, timeout=30)
+        dep = subprocess.run(["kubectl", "auth", "can-i", "create", "deployments", "-n", ns,
+                              "--as=system:serviceaccount:kube-system:app-deployer"],
+                             capture_output=True, text=True, timeout=30)
+        if (out.stdout or "").strip() != "no" or (dep.stdout or "").strip() != "yes":
+            bad.append(f"{ns}(secrets={(out.stdout or '').strip()},deploy={(dep.stdout or '').strip()})")
+    add("G6", "G6 app-deployer 不可写 secret（7 ns）", "PASS" if not bad else "FAIL",
+        "all-done" if not bad else ";".join(bad))
+
 def check_g6_seed():
     try:
         s = open(".github/workflows/seed-k8s-secret.yml", encoding="utf-8").read()
@@ -325,7 +345,7 @@ def check_later():
 
 
         ("G6 旧 Secret 删除（逐 ns）", "待审批执行"),
-        ("G6 app-deployer RBAC 收紧", "待审批执行"),
+
     ]:
         add("LATER", item, "SKIP", reason)
 
@@ -452,6 +472,7 @@ def main():
     check_g3_k8s()
     check_g5_erpnext()
     check_g5_more()
+    check_g6_rbac()
     check_g6_seed()
     check_soak()
     check_g5_k8s()

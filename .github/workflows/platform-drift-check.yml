@@ -1,0 +1,36 @@
+name: platform-drift-check
+# 每日比对 .github/workflows 与 ci/workflow-baseline.json（防未登记改动）。
+# 漂移 → 失败 + 开 issue（去重）；无漂移 → 绿。
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: platform-drift-check
+  cancel-in-progress: false
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 比对基线
+        run: python3 ci/check_drift.py
+      - name: 漂移时开 issue（去重）
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh label create drift --color B60205 --description "自动化漂移检测" 2>/dev/null || true
+          n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label drift --state open --json number --jq 'length')"
+          if [ "$n" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label drift \
+              --title "[drift] workflow 发生未登记变更" \
+              --body "$(cat /tmp/drift.md 2>/dev/null || echo '见 run 日志')"
+          else
+            echo "已有 open drift issue（$n），跳过创建"
+          fi

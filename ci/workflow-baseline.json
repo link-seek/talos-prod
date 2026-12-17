@@ -10,7 +10,7 @@
     "infisical-backup-sync.yml": "26fc2bf5f8c000462006f2014392a11234e30e9995aee49071704a5cca562fb1",
     "infisical-bootstrap.yml": "018ed3d02a386aea7a3765a124163487dfc29e54e7edf03be4a3668a7a4182fa",
     "infisical-probe.yml": "57486ca95111138562dabb3fea8451105788c9e251e93faefdcf4b1fb0f8d5aa",
-    "infisical-provision-app.yml": "a4d82220aa1ddcae6665c0319da58bb0d93eea96f514896f3e69b07276456e39",
+    "infisical-provision-app.yml": "d340bf05cd38f9de692213f9414d8fb3d574b545bfd4c879c969e3978589f8c4",
     "issue-a-creds-to-b.yml": "cdd8a05d7eb726e0d1d003b025c36a81fd55da379de24b45c0535281cb4b62ec",
     "platform-drift-check.yml": "c729d0358162071f2708255a6c6091c8ee9bf96bf308706882e5282297c61978",
     "policy-check.yml": "2f960a059197634c0018cc51036324b89840681c61b664bd6fe3e340cfb0361d",
@@ -29,6 +29,6 @@
     "verify-omnara.yml": "5c8ed134460513bf2dcc1671e1a07a7690a96272e92579b93d6adac12b3cbf44",
     "verify-talos-nodes.yml": "45cd369c2db7437a55d1a0d1737c85f191366a5c01964ea4d79155fce705e8d0"
   },
-  "_generated_at": "2026-12-17T18:40:00Z",
+  "_generated_at": "2026-12-17T18:50:00Z",
   "_note": "workflow 文件基线。任何 .github/workflows 变更后必须同步更新此文件（PR 中可见）。由 ci/check_drift.py 校验。"
 }

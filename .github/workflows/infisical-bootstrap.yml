@@ -7,7 +7,7 @@ on:
       stage:
         description: "plan | sync-gh | rebuild | bootstrap | verify | all"
         type: choice
-        options: [plan, sync-gh, rebuild, bootstrap, verify, all]
+        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, all]
         default: plan
         required: true
       confirm:
@@ -116,7 +116,7 @@ jobs:
           path: /tmp/infisical-dump.keep
           if-no-files-found: error
       - name: bootstrap（bootstrap + 建身份 + 回写环境 secret）
-        if: inputs.stage == 'bootstrap' || inputs.stage == 'all'
+        if: inputs.stage == 'bootstrap' || inputs.stage == 'finish' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
           AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
@@ -124,7 +124,7 @@ jobs:
           INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
         run: python3 ci/infisical_bootstrap.py bootstrap
       - name: verify
-        if: inputs.stage == 'verify' || inputs.stage == 'all'
+        if: inputs.stage == 'verify' || inputs.stage == 'finish' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
           INFISICAL_CI_CLIENT_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}

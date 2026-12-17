@@ -170,7 +170,7 @@ def main():
                 fatal(f"写 probe 失败: {st} {body}")
         else:
             print("probe: ACCEPTANCE_PROBE=v1 written (prod)")
-    print("PROVISION_OK ns=%s project=%s identity=%s" % (NS, SLUG, iid))
+    print("PROVISION_OK ns=%s project=%s reader=%s" % (NS, SLUG, reader_id))
     return 0
 
 

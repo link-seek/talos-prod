@@ -341,7 +341,9 @@ def cmd_bootstrap():
                       {"roles": [{"role": role}]}, token)
         if st not in (200, 201) and "already" not in json.dumps(mem).lower():
             fatal(f"{name} 加入 project 失败: {st} {mem}")
-        cid = cs.get("clientId") or (cs.get("identityUniversalAuth") or {}).get("clientId")
+        cid = (cs.get("clientId")
+               or (cs.get("clientSecretData") or {}).get("clientId")
+               or (cs.get("identityUniversalAuth") or {}).get("clientId"))
         csec = cs.get("clientSecret") or (cs.get("data") or {}).get("clientSecret")
         if not cid or not csec:
             fatal(f"{name} clientSecret 响应缺字段: {sorted(cs)}")

@@ -1,0 +1,132 @@
+name: infisical-bootstrap
+# G1 根材料与身份流水线。
+# stage=plan 只读，不需要审批；其他 stage 走 environment infisical-prod 审批 + confirm=CONFIRM。
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "plan | sync-gh | rebuild | bootstrap | verify | all"
+        type: choice
+        options: [plan, sync-gh, rebuild, bootstrap, verify, all]
+        default: plan
+        required: true
+      confirm:
+        description: "写操作必须输入 CONFIRM"
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: infisical-bootstrap
+  cancel-in-progress: false
+env:
+  NS: infisical
+jobs:
+  plan:
+    if: inputs.stage == 'plan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: tailnet
+        env:
+          TS_API_KEY: ${{ secrets.TS_API_KEY }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "${TS_API_KEY:-}" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-infplan-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig
+          chmod 600 /tmp/admin.kubeconfig
+      - name: plan（只读）
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+        run: python3 ci/infisical_bootstrap.py plan
+  apply:
+    if: inputs.stage != 'plan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: infisical-prod
+    steps:
+      - uses: actions/checkout@v4
+      - name: 闸门校验
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM" = "CONFIRM" ] || { echo "FAIL: confirm 必须为 CONFIRM"; exit 1; }
+      - name: tailnet
+        env:
+          TS_API_KEY: ${{ secrets.TS_API_KEY }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "${TS_API_KEY:-}" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-infapp-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig
+          chmod 600 /tmp/admin.kubeconfig
+      - name: sync-gh（根材料入 GitHub environment）
+        if: inputs.stage == 'sync-gh' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+        run: python3 ci/infisical_bootstrap.py sync-gh
+      - name: rebuild（先 dump 校验，再重建空库）
+        if: inputs.stage == 'rebuild' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+        run: python3 ci/infisical_bootstrap.py rebuild
+      - name: 保存 dump
+        if: inputs.stage == 'rebuild' || inputs.stage == 'all'
+        uses: actions/upload-artifact@v4
+        with:
+          name: infisical-dump-${{ github.run_id }}
+          path: /tmp/infisical-dump.keep
+          if-no-files-found: error
+      - name: bootstrap（bootstrap + 建身份 + 回写环境 secret）
+        if: inputs.stage == 'bootstrap' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          INFISICAL_ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
+          INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
+        run: python3 ci/infisical_bootstrap.py bootstrap
+      - name: verify
+        if: inputs.stage == 'verify' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          INFISICAL_CI_CLIENT_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          INFISICAL_CI_CLIENT_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/infisical_bootstrap.py verify

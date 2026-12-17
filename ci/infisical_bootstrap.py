@@ -171,21 +171,37 @@ def cmd_rebuild():
     print("before:", counts)
     if counts.get("secrets") not in ("0", "NA"):
         fatal(f"库里有 secret（{counts.get('secrets')}），拒绝重建")
-    # 1) dump + 校验（容器内落盘 → base64 取回，避免二进制走文本流）
+    # 1) dump + 校验（容器内落盘 → 另起一次 exec 取回 base64；带重试）
     dump = "/tmp/infisical.dump"
-    out = kube("-n", NS, "exec", "deploy/infisical-postgres", "--", "sh", "-c",
-               "pg_dump -U infisical -d infisical -Fc -f /tmp/infisical.dump && base64 -w0 /tmp/infisical.dump")
-    if out.returncode != 0:
-        fatal("pg_dump 失败: " + (out.stderr or "")[:200])
+
+    def exec_retry(args, tries=4):
+        last = None
+        for i in range(tries):
+            out = kube(*args)
+            if out.returncode == 0:
+                return out
+            last = out
+            print(f"dump retry {i + 1}: {(out.stderr or '')[:120]}")
+            time.sleep(5)
+        return last
+
+    out = exec_retry(["-n", NS, "exec", "deploy/infisical-postgres", "-c", "postgres", "--",
+                      "sh", "-c", "pg_dump -U infisical -d infisical -Fc -f /tmp/infisical.dump && wc -c /tmp/infisical.dump"])
+    if out is None or out.returncode != 0:
+        fatal("pg_dump 失败: " + ((out.stderr or "")[:200] if out else "no output"))
+    print("in-pod dump:", (out.stdout or "").strip())
+    out = exec_retry(["-n", NS, "exec", "deploy/infisical-postgres", "-c", "postgres", "--",
+                      "base64", "-w0", "/tmp/infisical.dump"])
+    if out is None or out.returncode != 0 or not out.stdout.strip():
+        fatal("取回 dump 失败")
     import base64 as _b64
     data = _b64.b64decode(out.stdout.strip())
     with open(dump, "wb") as f:
         f.write(data)
     if len(data) < 1024 or not data.startswith(b"PGDMP"):
         fatal(f"dump 非法（size={len(data)}）")
-    print("dump ok:", len(data), "bytes; sha256=", end="")
     import hashlib
-    print(hashlib.sha256(data).hexdigest()[:16], "...")
+    print("dump ok:", len(data), "bytes; sha256=", hashlib.sha256(data).hexdigest()[:16], "...")
     shutil.copy(dump, "/tmp/infisical-dump.keep")
     # 2) 停服 + 重建空卷
     for d in ("infisical", "infisical-postgres"):
@@ -224,14 +240,20 @@ TRUSTED = [{"ipAddress": "0.0.0.0/0"}, {"ipAddress": "::/0"}]
 
 
 def _login_token(email, password):
-    st, body = api("POST", "/api/v1/auth/login", {"email": email, "password": password})
-    if st != 200:
-        fatal(f"login 失败: {st} {body}")
-    tok = body.get("accessToken") or body.get("token") or ""
-    if not tok:
-        fatal(f"login 响应无 token: {sorted(body)}")
-    print("::add-mask::" + tok)
-    return tok
+    last = None
+    for path in ("/api/v1/auth/login", "/api/v3/auth/login", "/api/v2/auth/login"):
+        st, body = api("POST", path, {"email": email, "password": password})
+        if st == 200:
+            tok = body.get("accessToken") or body.get("token") or (body.get("data") or {}).get("token") or ""
+            if not tok:
+                fatal(f"login 响应无 token: {sorted(body)}")
+            print("::add-mask::" + tok)
+            print("login path:", path)
+            return tok
+        last = (path, st, body)
+        if st != 404:
+            break
+    fatal(f"login 失败: {last}")
 
 
 def _org_and_project(tok):

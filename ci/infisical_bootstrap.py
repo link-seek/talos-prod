@@ -334,6 +334,7 @@ def cmd_bootstrap():
                        "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, token)
         if st not in (200, 201) and "already" not in json.dumps(att).lower():
             fatal(f"{name} 附着 UA 失败: {st} {att}")
+        ua_cid = (att.get("identityUniversalAuth") or {}).get("clientId") or att.get("clientId") or ""
         st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, token)
         if st not in (200, 201):
             fatal(f"{name} 建 client secret 失败: {st} {cs}")
@@ -343,10 +344,12 @@ def cmd_bootstrap():
             fatal(f"{name} 加入 project 失败: {st} {mem}")
         cid = (cs.get("clientId")
                or (cs.get("clientSecretData") or {}).get("clientId")
-               or (cs.get("identityUniversalAuth") or {}).get("clientId"))
+               or (cs.get("identityUniversalAuth") or {}).get("clientId")
+               or ua_cid)
         csec = cs.get("clientSecret") or (cs.get("data") or {}).get("clientSecret")
         if not cid or not csec:
-            fatal(f"{name} clientSecret 响应缺字段: {sorted(cs)}")
+            fatal(f"{name} clientSecret 响应缺字段: keys={sorted(cs)} "
+                  f"data_keys={sorted((cs.get('clientSecretData') or {}).keys())} ua_cid={bool(ua_cid)}")
         ids[name] = (iid, cid, csec)
     for name, (iid, cid, csec) in ids.items():
         base = "INFISICAL_CI" if name == "ci-writer" else "INFISICAL_OPERATOR"

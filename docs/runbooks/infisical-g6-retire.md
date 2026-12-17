@@ -5,7 +5,7 @@
 
 ## 1. 现状审计（只读，已跑）
 
-`rbac-audit`（run 50159555430 一类的 stage=rbac-audit）输出：
+`rbac-audit`（run 50159592752的 stage=rbac-audit）输出：
 
 ```
 rbac-audit: app-deployer bindings = 8

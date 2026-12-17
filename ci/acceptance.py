@@ -111,7 +111,8 @@ def check_g0():
 
 
 def check_g5_more():
-    pairs = (("opencode-team", "opencode-team-env", 12), ("opencode-xieyucheng", "opencode-xieyucheng-env", 15))
+    pairs = (("opencode-team", "opencode-team-env", 12), ("opencode-xieyucheng", "opencode-xieyucheng-env", 15),
+             ("gateway", "opencode-tunnel", 1))
     if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
         for ns, _, _ in pairs:
             add("G5", f"G5 {ns} Secret key 数一致", "SKIP", "未启用集群检查")

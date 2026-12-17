@@ -147,11 +147,8 @@ def check_g2_obs():
 
 def check_later():
     for item, reason in [
-        ("G1 根材料入集群（infisical-env 三键）", "待 G1 实施"),
-        ("G1 ci-writer / operator-reader 可登录", "待 G1 实施"),
-        ("G1 root token 不在任何 k8s Secret", "待 G1 实施"),
+        ("G1 ci-writer / operator-reader 可登录", "待集成登录检查"),
         ("G2 恢复演练可读回 secret", "待演练实现"),
-        ("G2 恢复演练可读回 secret", "待 G2 实施"),
         ("G3 operator Ready + CRD 齐全", "待 G3 实施"),
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
         ("G4 canary 改值 ≤60s + auto-reload", "待 G4 实施"),
@@ -161,6 +158,36 @@ def check_later():
     ]:
         add("LATER", item, "SKIP", reason)
 
+
+
+def check_g1_k8s():
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        for item in ("G1 根材料入集群（infisical-env 三键）",
+                     "G1 root token 不在任何 k8s Secret"):
+            add("G1", item, "SKIP", "未启用集群检查")
+        return
+    need = [b"ENCRYPTION_KEY", b"AUTH_SECRET", b"POSTGRES_PASSWORD"]
+    out = subprocess.run(["kubectl", "-n", "infisical", "get", "secret", "infisical-env", "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        add("G1", "根材料入集群（infisical-env 三键）", "FAIL", "读不到 infisical-env")
+    else:
+        data = json.loads(out.stdout).get("data") or {}
+        missing = [k.decode().lower() for k in need if k.decode().lower() not in data]
+        add("G1", "根材料入集群（infisical-env 三键）", "PASS" if not missing else "FAIL",
+            f"keys={len(data)}" if not missing else "missing=" + ",".join(missing))
+    out = subprocess.run(["kubectl", "-n", "infisical", "get", "secret", "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        add("G1", "root token 不在任何 k8s Secret", "WARN", "无权限列 secret")
+        return
+    hits = []
+    for it in json.loads(out.stdout).get("items", []):
+        d = it.get("data") or {}
+        if any(k in d for k in ("token", "infisical_token")):
+            hits.append(it["metadata"]["name"])
+    add("G1", "root token 不在任何 k8s Secret", "PASS" if not hits else "FAIL",
+        "none" if not hits else "hits=" + ",".join(hits))
 
 def render(scope):
     order = {"FAIL": 0, "WARN": 1, "PENDING": 2, "PASS": 3, "SKIP": 4}
@@ -195,6 +222,7 @@ def main():
     ap.add_argument("--scope", choices=["g0", "full"], default="g0")
     args = ap.parse_args()
     check_g0()
+    check_g1_k8s()
     check_g2_obs()
     if args.scope == "full":
         check_later()

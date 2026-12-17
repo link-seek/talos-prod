@@ -108,6 +108,34 @@ def check_g0():
 # ---------------- G1/G2 可观测检查 ----------------
 
 
+
+def check_g5_k8s():
+    items = ("G5 yingxin CR Ready", "G5 yingxin Secret key 数=12",
+             "G5 yingxin Deployment 已加 auto-reload")
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        for i in items:
+            add("G5", i, "SKIP", "未启用集群检查")
+        return
+    ns, cr, sec = "opencode-yingxin", "opencode-yingxin-env", "opencode-yingxin-env"
+    out = subprocess.run(["kubectl", "-n", ns, "get", "infisicalstaticsecret", cr, "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    ok = False
+    msg = "CR 不存在"
+    if out.returncode == 0:
+        for c in (json.loads(out.stdout).get("status") or {}).get("conditions") or []:
+            if "LastReconcileStatus" in c.get("type", ""):
+                ok = c.get("status") == "True"
+                msg = f"{c.get('reason')}: {c.get('message','')[:100]}"
+    add("G5", "G5 yingxin CR Ready", "PASS" if ok else "FAIL", msg)
+    out = subprocess.run(["kubectl", "-n", ns, "get", "secret", sec, "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    n = len((json.loads(out.stdout).get("data") or {})) if out.returncode == 0 else -1
+    add("G5", "G5 yingxin Secret key 数=12", "PASS" if n == 12 else "FAIL", f"keys={n}")
+    out = subprocess.run(["kubectl", "-n", ns, "get", "deploy", "opencode",
+                          "-o", "jsonpath={.metadata.annotations}"], capture_output=True, text=True, timeout=60)
+    add("G5", "G5 yingxin Deployment 已加 auto-reload", "PASS" if "auto-reload" in (out.stdout or "") else "FAIL",
+        "present" if "auto-reload" in (out.stdout or "") else "missing")
+
 def check_g4_k8s():
     items = ("G4 金丝雀 CR Ready", "G4 canary Secret 存在且值正确",
              "G4 Deployment 已加 auto-reload 注解")
@@ -217,7 +245,7 @@ def check_later():
         ("G3 operator Ready + CRD 齐全", "待 G3 实施"),
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
 
-        ("G5 迁移后 key 集合一致", "待 G5 实施"),
+
         ("G6 命令式 Secret 引用数=0（排除 SOPS）", "待 G6 实施"),
         ("G6 app-deployer 应用 ns 不可写 secret", "待 G6 实施"),
     ]:
@@ -344,6 +372,7 @@ def main():
     check_g0()
     check_g1_k8s()
     check_g3_k8s()
+    check_g5_k8s()
     check_g4_k8s()
     check_g4_roll()
     check_g2_drill()

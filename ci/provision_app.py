@@ -43,13 +43,14 @@ def port_forward():
     return False
 
 
-def api(method, path, body=None, token=None):
+def api(method, path, body=None, token=None, hdr=None):
     import urllib.error
     import urllib.request
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(API + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json",
-                                          **({"Authorization": "Bearer " + token} if token else {})})
+    headers = {"Content-Type": "application/json",
+               **({"Authorization": "Bearer " + token} if token else {})}
+    headers.update(hdr or {})
+    req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -128,7 +129,15 @@ def main():
         proj = p.get("project") or p
     pid = proj.get("id") or proj.get("_id")
     print("project:", SLUG, pid)
-    st, body = api("GET", f"/api/v1/identities?orgId={org}", token=adm)
+    print("org:", org or "<empty>")
+    if works:
+        print("workspace_keys:", sorted(works[0].keys()))
+    if not org:
+        for path in ("/api/v1/organization", "/api/v3/organization", "/api/v1/organization/overview"):
+            st, body = api("GET", path, token=adm)
+            print("org probe", path, st, sorted(body) if isinstance(body, dict) else type(body).__name__)
+    OH = {"X-Org-Id": org}
+    st, body = api("GET", f"/api/v1/identities?orgId={org}", token=adm, hdr=OH)
     exist = {}
     if st == 200:
         for i in (body.get("identities") or []):
@@ -141,17 +150,17 @@ def main():
         print("identity: reuse", iid)
     else:
         st, ident = api("POST", "/api/v1/identities",
-                        {"name": name, "organizationId": org, "role": "member"}, adm)
+                        {"name": name, "organizationId": org, "role": "member"}, adm, OH)
         if st not in (200, 201):
             fatal(f"建 identity 失败: {st} {ident}")
         iid = ident["identity"]["id"]
         print("identity: created", iid)
     st, att = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
                   {"clientSecretTrustedIps": TRUSTED, "accessTokenTrustedIps": TRUSTED,
-                   "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, adm)
+                   "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, adm, OH)
     if st not in (200, 201) and "already" not in json.dumps(att).lower():
         fatal(f"附着 UA 失败: {st} {att}")
-    st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, adm)
+    st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, adm, OH)
     if st not in (200, 201):
         fatal(f"建 client secret 失败: {st} {cs}")
     cid = (cs.get("clientId") or (cs.get("clientSecretData") or {}).get("clientId")
@@ -161,7 +170,7 @@ def main():
         fatal("client 凭据解析失败")
     print("::add-mask::" + csec)
     st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
-                  {"roles": [{"role": ROLE}]}, adm)
+                  {"roles": [{"role": ROLE}]}, adm, OH)
     if st not in (200, 201) and "already" not in json.dumps(mem).lower():
         fatal(f"加入 project 失败: {st} {mem}")
     # 落 <ns>-ua

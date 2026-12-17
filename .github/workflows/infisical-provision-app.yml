@@ -69,6 +69,7 @@ jobs:
           WRITE_PROBE: ${{ inputs.write_probe && 'true' || 'false' }}
           CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
           CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-          ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
-          ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
+          READER_ID: ${{ secrets.INFISICAL_OPERATOR_IDENTITY_ID }}
+          READER_CLIENT_ID: ${{ secrets.INFISICAL_OPERATOR_CLIENT_ID }}
+          READER_CLIENT_SECRET: ${{ secrets.INFISICAL_OPERATOR_CLIENT_SECRET }}
         run: python3 ci/provision_app.py

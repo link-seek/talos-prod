@@ -74,23 +74,10 @@ def check_g0():
     add("G0", "environment 仅允许 main 部署", "PASS" if "main" in names else "FAIL",
         "policies=" + ",".join(names or ["<none>"]))
 
-    vars_repo = {}
-    out = subprocess.run(["gh", "variable", "list", "-R", REPO, "--json", "name,value"],
-                         capture_output=True, text=True)
-    if out.returncode == 0:
-        vars_repo = {v["name"]: v["value"] for v in json.loads(out.stdout or "[]")}
-    need = ["INFISICAL_HOST", "INFISICAL_PROJECT_SLUG", "INFISICAL_ENV_SLUG"]
-    missing = [n for n in need if n not in vars_repo]
-    add("G0", "repo variables 三项齐全", "PASS" if not missing else "FAIL",
-        "missing=" + ",".join(missing) if missing else "host=" + vars_repo.get("INFISICAL_HOST", ""))
-
-    out = subprocess.run(["gh", "variable", "list", "--env", "infisical-prod", "-R", REPO,
-                          "--json", "name,value"], capture_output=True, text=True)
-    envvars = {}
-    if out.returncode == 0:
-        envvars = {v["name"]: v["value"] for v in json.loads(out.stdout or "[]")}
-    add("G0", "environment variable INFISICAL_ADMIN_EMAIL", "PASS" if "INFISICAL_ADMIN_EMAIL" in envvars else "WARN",
-        envvars.get("INFISICAL_ADMIN_EMAIL", "<missing>"))
+    need = ["INFISICAL_HOST", "INFISICAL_PROJECT_SLUG", "INFISICAL_ENV_SLUG", "INFISICAL_ADMIN_EMAIL"]
+    missing = [n for n in need if not os.environ.get("VAR_" + n, "").strip()]
+    add("G0", "repo variables 四项齐全", "PASS" if not missing else "FAIL",
+        "missing=" + ",".join(missing) if missing else "host=" + os.environ.get("VAR_INFISICAL_HOST", ""))
 
     rss = gh_api(f"repos/{REPO}/rulesets") or []
     hit = None
@@ -114,11 +101,7 @@ def check_g0():
         add("G0", "漂移基线存在且与现状一致", "PASS" if not diff else "FAIL",
             "一致" if not diff else "diff=" + ",".join(sorted(set(diff))[:5]))
 
-    sec = subprocess.run(["gh", "secret", "list", "--env", "infisical-prod", "-R", REPO],
-                         capture_output=True, text=True)
-    cnt = len([l for l in sec.stdout.splitlines() if l.strip()]) if sec.returncode == 0 else -1
-    add("G0", "environment secret 数量（G1 前应为 0）",
-        "PASS" if cnt == 0 else ("FAIL" if cnt > 0 else "WARN"), f"count={cnt}")
+    add("G0", "environment secret 由 G1 流水线写入", "PENDING", "G1 前不检查（无权限列 secret）")
 
 
 # ---------------- 后续阶段：未实现则 SKIP ----------------

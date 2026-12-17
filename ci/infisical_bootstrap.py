@@ -361,6 +361,18 @@ def cmd_bootstrap():
     return 0
 
 
+
+def cmd_cleanup():
+    out = kube("-n", "infisical", "get", "policyexception", "infisical-latest", "-o", "name")
+    if out.returncode != 0:
+        print("policyexception infisical-latest: absent")
+        return 0
+    out = kube("-n", "infisical", "delete", "policyexception", "infisical-latest",
+               "--ignore-not-found")
+    if out.returncode != 0:
+        fatal("删除 policyexception 失败: " + (out.stderr or "")[:200])
+    print("policyexception infisical-latest: deleted")
+    return 0
 def cmd_verify():
     ok = True
     # 1) root token 不在任何 k8s Secret（按 key 名 probes）
@@ -392,10 +404,11 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify"])
+    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "sync-gh": cmd_sync_gh, "rebuild": cmd_rebuild,
-            "bootstrap": cmd_bootstrap, "verify": cmd_verify}[a.cmd]()
+            "bootstrap": cmd_bootstrap, "verify": cmd_verify,
+            "cleanup": cmd_cleanup}[a.cmd]()
 
 
 if __name__ == "__main__":

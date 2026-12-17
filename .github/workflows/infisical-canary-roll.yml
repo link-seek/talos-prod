@@ -1,0 +1,54 @@
+name: infisical-canary-roll
+# G4 验收：改 ACCEPTANCE_PROBE，测 Secret 同步 + Pod 滚动时间（需 environment 审批）。
+on:
+  workflow_dispatch:
+    inputs:
+      probe_value:
+        description: "新的探针值"
+        default: "v2"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: infisical-canary-roll
+  cancel-in-progress: false
+jobs:
+  roll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: infisical-prod
+    steps:
+      - uses: actions/checkout@v4
+      - name: tailnet
+        env:
+          TS_API_KEY: ${{ secrets.TS_API_KEY }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "${TS_API_KEY:-}" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-canary-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig
+          chmod 600 /tmp/admin.kubeconfig
+      - name: 改值 + 计时
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          PROBE_VALUE: ${{ inputs.probe_value }}
+          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/canary_roll.py

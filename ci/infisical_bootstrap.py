@@ -331,7 +331,7 @@ def cmd_bootstrap():
         # 附着 UA（幂等）
         st, att = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
                       {"clientSecretTrustedIps": TRUSTED, "accessTokenTrustedIps": TRUSTED,
-                       "accessTokenTTL": 7200, "accessTokenMaxTTL": 0}, token)
+                       "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, token)
         if st not in (200, 201) and "already" not in json.dumps(att).lower():
             fatal(f"{name} 附着 UA 失败: {st} {att}")
         st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, token)

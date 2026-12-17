@@ -112,7 +112,8 @@ def check_g0():
 
 def check_g5_more():
     pairs = (("opencode-team", "opencode-team-env", 12), ("opencode-xieyucheng", "opencode-xieyucheng-env", 15),
-             ("gateway", "opencode-tunnel", 1))
+             ("gateway", "opencode-tunnel", 1), ("gateway", "go-proxy-redact", 1),
+             ("cognee-trial", "cognee-trial-env", 14), ("cognee-trial", "cognee-broker-env", 2))
     if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
         for ns, _, _ in pairs:
             add("G5", f"G5 {ns} Secret key 数一致", "SKIP", "未启用集群检查")
@@ -121,8 +122,11 @@ def check_g5_more():
         out = subprocess.run(["kubectl", "-n", ns, "get", "secret", sec, "-o", "json"],
                              capture_output=True, text=True, timeout=60)
         n = len((json.loads(out.stdout).get("data") or {})) if out.returncode == 0 else -1
-        add("G5", f"G5 {ns} Secret key 数一致", "PASS" if n == want else "FAIL",
-            f"keys={n} want={want}")
+        ann = ""
+        if out.returncode == 0:
+            ann = ((json.loads(out.stdout).get("metadata") or {}).get("annotations") or {}).get("secrets.infisical.com/version", "")
+        add("G5", f"G5 {ns}/{sec} 接管+key 数", "PASS" if n == want and ann else "FAIL",
+            f"keys={n} want={want} operator={'yes' if ann else 'no'}")
 
 def check_g5_k8s():
     items = ("G5 yingxin CR Ready", "G5 yingxin Secret key 数=12",

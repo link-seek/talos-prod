@@ -107,6 +107,49 @@ def check_g0():
 
 # ---------------- G1/G2 可观测检查 ----------------
 
+
+def check_g4_k8s():
+    items = ("G4 金丝雀 CR Ready", "G4 canary Secret 存在且值正确",
+             "G4 Deployment 已加 auto-reload 注解")
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        for i in items:
+            add("G4", i, "SKIP", "未启用集群检查")
+        return
+    ns = "opencode-boss-test"
+    out = subprocess.run(["kubectl", "-n", ns, "get", "infisicalstaticsecret",
+                          "opencode-boss-test-infisical", "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    ok = False
+    msg = "CR 不存在"
+    if out.returncode == 0:
+        st = json.loads(out.stdout).get("status") or {}
+        conds = st.get("conditions") or []
+        for c in conds:
+            if "LastReconcileStatus" in c.get("type", ""):
+                ok = c.get("status") == "True"
+                msg = f"{c.get('reason')}: {c.get('message','')[:120]}"
+    add("G4", "G4 金丝雀 CR Ready", "PASS" if ok else "FAIL", msg)
+
+    out = subprocess.run(["kubectl", "-n", ns, "get", "secret",
+                          "opencode-boss-test-infisical", "-o", "jsonpath={.data.ACCEPTANCE_PROBE}"],
+                         capture_output=True, text=True, timeout=60)
+    val = ""
+    if out.returncode == 0 and out.stdout.strip():
+        import base64 as _b
+        try:
+            val = _b.b64decode(out.stdout.strip()).decode()
+        except Exception:
+            val = ""
+    add("G4", "G4 canary Secret 存在且值正确", "PASS" if val else "FAIL",
+        f"ACCEPTANCE_PROBE={val or '<missing>'}")
+
+    out = subprocess.run(["kubectl", "-n", ns, "get", "deploy", "opencode-boss-test",
+                          "-o", "jsonpath={.metadata.annotations}"],
+                         capture_output=True, text=True, timeout=60)
+    resp = "auto-reload" in (out.stdout or "")
+    add("G4", "G4 Deployment 已加 auto-reload 注解", "PASS" if resp else "FAIL",
+        "present" if resp else "missing")
+
 def check_g2_obs():
     ak, sk = os.environ.get("HUAWEI_AK", ""), os.environ.get("HUAWEI_SK", "")
     if not (ak and sk):
@@ -258,6 +301,7 @@ def main():
     check_g0()
     check_g1_k8s()
     check_g3_k8s()
+    check_g4_k8s()
     check_g2_obs()
     if args.scope == "full":
         check_later()

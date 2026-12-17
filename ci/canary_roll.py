@@ -31,13 +31,13 @@ def port_forward():
     return False
 
 
-def api(m, p, b=None, t=None):
+def api(m, p, b=None, token=None):
     import urllib.error
     import urllib.request
     d = json.dumps(b).encode() if b is not None else None
     r = urllib.request.Request(API + p, data=d, method=m,
                                headers={"Content-Type": "application/json",
-                                        **({"Authorization": "Bearer " + t} if t else {})})
+                                        **({"Authorization": "Bearer " + token} if token else {})})
     try:
         with urllib.request.urlopen(r, timeout=30) as x:
             return x.status, json.loads(x.read() or b"{}")

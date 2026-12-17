@@ -374,6 +374,53 @@ def cmd_cleanup():
     print("policyexception infisical-latest: deleted")
     return 0
 
+
+RBAC_NS = ["ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng",
+           "opencode-yingxin", "poc-demo"]
+
+
+def cmd_rbac_apply():
+    import json as _json
+    cr = kube("get", "clusterrole", "edit", "-o", "json")
+    if cr.returncode != 0:
+        fatal("读不到 ClusterRole/edit")
+    rules = _json.loads(cr.stdout).get("rules", [])
+    filtered = [r for r in rules if "secrets" not in (r.get("resources") or [])]
+    role = {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role",
+            "metadata": {"name": "app-deployer-edit-nosecrets"},
+            "rules": filtered}
+    binding = {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+               "metadata": {"name": "app-deployer-edit-nosecrets"},
+               "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role",
+                           "name": "app-deployer-edit-nosecrets"},
+               "subjects": [{"kind": "ServiceAccount", "name": "app-deployer",
+                             "namespace": "kube-system"}]}
+    ok_all = True
+    for ns in RBAC_NS:
+        role["metadata"]["namespace"] = ns
+        binding["metadata"]["namespace"] = ns
+        for obj in (role, binding):
+            body = _json.dumps(obj)
+            r = subprocess.run([KUBECTL[0], "apply", "-f", "-"], input=body,
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                print(f"FAIL apply {ns}/{obj['kind']}: {(r.stderr or '')[:160]}")
+                ok_all = False
+        d = kube("-n", ns, "delete", "rolebinding", "app-deployer-edit", "--ignore-not-found")
+        if d.returncode != 0:
+            print(f"WARN delete old binding {ns}: {(d.stderr or '')[:120]}")
+        can_sec = kube("auth", "can-i", "create", "secrets", "-n", ns,
+                       "--as=system:serviceaccount:kube-system:app-deployer")
+        can_dep = kube("auth", "can-i", "create", "deployments", "-n", ns,
+                       "--as=system:serviceaccount:kube-system:app-deployer")
+        sec = (can_sec.stdout or "").strip()
+        dep = (can_dep.stdout or "").strip()
+        good = sec == "no" and dep == "yes"
+        ok_all = ok_all and good
+        print(f"{ns}: create_secrets={sec} create_deployments={dep} -> {'OK' if good else 'BAD'}")
+    print("RBAC_APPLY_" + ("OK" if ok_all else "BAD"))
+    return 0 if ok_all else 1
+
 def cmd_rbac_audit():
     import base64 as _b
     rb = kube("get", "rolebinding", "-A", "-o", "json")
@@ -426,11 +473,11 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit"])
+    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit", "rbac-apply"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "sync-gh": cmd_sync_gh, "rebuild": cmd_rebuild,
             "bootstrap": cmd_bootstrap, "verify": cmd_verify,
-            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit}[a.cmd]()
+            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit, "rbac-apply": cmd_rbac_apply}[a.cmd]()
 
 
 if __name__ == "__main__":

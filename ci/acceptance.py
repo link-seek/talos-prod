@@ -213,7 +213,7 @@ def check_g2_obs():
 def check_later():
     for item, reason in [
         ("G1 ci-writer / operator-reader 可登录", "待集成登录检查"),
-        ("G2 恢复演练可读回 secret", "待演练实现"),
+
         ("G3 operator Ready + CRD 齐全", "待 G3 实施"),
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
 
@@ -224,6 +224,27 @@ def check_later():
         add("LATER", item, "SKIP", reason)
 
 
+
+
+def check_g2_drill():
+    out = subprocess.run(["gh", "run", "list", "-R", REPO, "--workflow", "infisical-drill.yml",
+                          "--limit", "1", "--json", "databaseId,conclusion,createdAt"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0 or not out.stdout.strip():
+        add("G2", "G2 恢复演练成功（最近一次 drill）", "WARN", "读不到 run 列表")
+        return
+    try:
+        runs = json.loads(out.stdout)
+    except Exception:
+        add("G2", "G2 恢复演练成功（最近一次 drill）", "WARN", "解析失败")
+        return
+    if not runs:
+        add("G2", "G2 恢复演练成功（最近一次 drill）", "FAIL", "没有 drill run")
+        return
+    r = runs[0]
+    ok = r.get("conclusion") == "success"
+    add("G2", "G2 恢复演练成功（最近一次 drill）", "PASS" if ok else "FAIL",
+        f"run={r.get('databaseId')} conclusion={r.get('conclusion')} at={r.get('createdAt')}")
 
 def check_g1_k8s():
     if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
@@ -325,6 +346,7 @@ def main():
     check_g3_k8s()
     check_g4_k8s()
     check_g4_roll()
+    check_g2_drill()
     check_g2_obs()
     if args.scope == "full":
         check_later()

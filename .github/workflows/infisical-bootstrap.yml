@@ -7,7 +7,7 @@ on:
       stage:
         description: "plan | sync-gh | rebuild | bootstrap | verify | all"
         type: choice
-        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, all]
+        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, rbac-audit, all]
         default: plan
         required: true
       confirm:
@@ -128,6 +128,11 @@ jobs:
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
         run: python3 ci/infisical_bootstrap.py cleanup
+      - name: rbac-audit
+        if: inputs.stage == 'rbac-audit'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+        run: python3 ci/infisical_bootstrap.py rbac-audit
       - name: verify
         if: inputs.stage == 'verify' || inputs.stage == 'finish' || inputs.stage == 'all'
         env:

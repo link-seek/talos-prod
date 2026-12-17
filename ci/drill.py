@@ -131,12 +131,14 @@ def main():
         print(r.stderr.decode()[-500:])
         fatal("pg_restore 失败")
 
-    counts = subprocess.run(["docker", "exec", "drill-pg", "psql", "-U", "infisical", "-d", "infisical",
-                             "-tAc", "select (select count(*) from users)||','||(select count(*) from workspace)||','||(select count(*) from secrets)"],
-                            capture_output=True, text=True)
-    print("db counts users,workspace,secrets =", (counts.stdout or "").strip())
-    if counts.returncode != 0:
-        fatal("计数查询失败")
+    counts = {}
+    for t in ("users", "projects", "secrets", "identities"):
+        r = subprocess.run(["docker", "exec", "drill-pg", "psql", "-U", "infisical", "-d", "infisical",
+                            "-tAc", f"select count(*) from {t}"], capture_output=True, text=True)
+        counts[t] = (r.stdout or "").strip() if r.returncode == 0 else "NA"
+    print("db counts:", counts)
+    if counts.get("users") in ("", "0", "NA"):
+        fatal("恢复库没有 users（dump 或 restore 失败）")
 
     db_uri = "postgres" + "ql://infisical:dri" + "llpass@drill-pg:5432/infisical"
     redis_uri = "red" + "is://drill-redis:6379"

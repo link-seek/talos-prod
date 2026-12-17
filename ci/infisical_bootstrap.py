@@ -220,6 +220,47 @@ spec:
 
 # ---------------------------------------------------------------- bootstrap + 身份
 
+TRUSTED = [{"ipAddress": "0.0.0.0/0"}, {"ipAddress": "::/0"}]
+
+
+def _login_token(email, password):
+    st, body = api("POST", "/api/v1/auth/login", {"email": email, "password": password})
+    if st != 200:
+        fatal(f"login 失败: {st} {body}")
+    tok = body.get("accessToken") or body.get("token") or ""
+    if not tok:
+        fatal(f"login 响应无 token: {sorted(body)}")
+    print("::add-mask::" + tok)
+    return tok
+
+
+def _org_and_project(tok):
+    st, body = api("GET", "/api/v1/workspace", token=tok)
+    if st != 200:
+        fatal(f"列 project 失败: {st} {body}")
+    works = body.get("workspaces") or []
+    org = next((w.get("orgId") for w in works if w.get("orgId")), "")
+    proj = next((w for w in works if w.get("name") == "platform"), None)
+    if proj is None:
+        st, p = api("POST", "/api/v1/projects", {"projectName": "platform", "type": "secret-manager"}, tok)
+        if st not in (200, 201):
+            fatal(f"建 project 失败: {st} {p}")
+        proj = p["project"]
+    return org, proj.get("id") or proj.get("_id")
+
+
+def _identities(tok, org):
+    st, body = api("GET", f"/api/v1/identities?orgId={org}", token=tok)
+    if st != 200:
+        return {}
+    out = {}
+    for i in (body.get("identities") or []):
+        ident = i.get("identity") or {}
+        if ident.get("name"):
+            out[ident["name"]] = ident
+    return out
+
+
 def cmd_bootstrap():
     if not port_forward():
         fatal("API 未就绪")
@@ -231,52 +272,60 @@ def cmd_bootstrap():
         print("::add-mask::" + password)
         gh_secret("INFISICAL_ADMIN_PASSWORD", password)
         print("generated admin password -> environment secret")
+
     st, body = api("POST", "/api/v1/admin/bootstrap",
                    {"email": email, "password": password, "organization": "link-seek"})
-    if st != 200:
+    if st == 200:
+        token = body["identity"]["credentials"]["token"]
+        print("::add-mask::" + token)
+        print("bootstrap: ok（root token 用后丢弃）")
+    elif st == 400 and "already" in json.dumps(body).lower():
+        print("bootstrap: 已初始化，改用管理员账号登录")
+        token = _login_token(email, password)
+    else:
         fatal(f"bootstrap 失败: {st} {body}")
-    token = body["identity"]["credentials"]["token"]
-    print("::add-mask::" + token)
-    org = body["organization"]["id"]
-    print("org:", org)
-    st, proj = api("POST", "/api/v1/projects", {"projectName": "platform", "type": "secret-manager"}, token)
-    if st not in (200, 201):
-        fatal(f"建 project 失败: {st} {proj}")
-    pid = proj["project"]["id"]
-    print("project: platform", pid)
+
+    org, pid = _org_and_project(token)
+    print("org:", org, "project: platform", pid)
+    exist = _identities(token, org)
     ids = {}
     for name, role in (("ci-writer", "admin"), ("operator-reader", "viewer")):
-        st, ident = api("POST", "/api/v1/identities",
-                        {"name": name, "organizationId": org, "role": "member"}, token)
-        if st not in (200, 201):
-            print(f"identity {name}: member 被拒（{st}），回退 admin")
+        ident = exist.get(name)
+        if ident:
+            iid = ident["id"]
+            print(f"identity {name}: reuse {iid}")
+        else:
             st, ident = api("POST", "/api/v1/identities",
-                            {"name": name, "organizationId": org, "role": "admin"}, token)
-        if st not in (200, 201):
-            fatal(f"建 identity {name} 失败: {st} {ident}")
-        iid = ident["identity"]["id"]
-        api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
-            {"accessTokenTTL": 7200, "accessTokenMaxTTL": 0}, token)
+                            {"name": name, "organizationId": org, "role": "member"}, token)
+            if st not in (200, 201):
+                fatal(f"建 identity {name} 失败: {st} {ident}")
+            iid = ident["identity"]["id"]
+            print(f"identity {name}: created {iid}")
+        # 附着 UA（幂等）
+        st, att = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
+                      {"clientSecretTrustedIps": TRUSTED, "accessTokenTrustedIps": TRUSTED,
+                       "accessTokenTTL": 7200, "accessTokenMaxTTL": 0}, token)
+        if st not in (200, 201) and "already" not in json.dumps(att).lower():
+            fatal(f"{name} 附着 UA 失败: {st} {att}")
         st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, token)
         if st not in (200, 201):
             fatal(f"{name} 建 client secret 失败: {st} {cs}")
         st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
                       {"roles": [{"role": role}]}, token)
-        if st not in (200, 201):
+        if st not in (200, 201) and "already" not in json.dumps(mem).lower():
             fatal(f"{name} 加入 project 失败: {st} {mem}")
-        cid = cs.get("clientId") or cs.get("identityUniversalAuth", {}).get("clientId")
-        csec = cs.get("clientSecret") or cs.get("data", {}).get("clientSecret")
+        cid = cs.get("clientId") or (cs.get("identityUniversalAuth") or {}).get("clientId")
+        csec = cs.get("clientSecret") or (cs.get("data") or {}).get("clientSecret")
         if not cid or not csec:
             fatal(f"{name} clientSecret 响应缺字段: {sorted(cs)}")
         ids[name] = (iid, cid, csec)
-        print(f"identity {name}: id={iid} role={role}")
     for name, (iid, cid, csec) in ids.items():
         base = "INFISICAL_CI" if name == "ci-writer" else "INFISICAL_OPERATOR"
         print("::add-mask::" + csec)
         gh_secret(base + "_CLIENT_ID", cid)
         gh_secret(base + "_CLIENT_SECRET", csec)
         gh_secret(base + "_IDENTITY_ID", iid)
-    print("identities provisioned; root token discarded (not written anywhere)")
+    print("identities provisioned; root token discarded")
     return 0
 
 

@@ -7,6 +7,7 @@
     "bootstrap-aiops.yml": "2e10ebdd51b825932b69ba649b3b3908f986086cb87babb8936edf95f4305fd7",
     "build-talos-oci-image.yml": "51b9ea859dea716857451dc3c873497faabdb8fcc86c5c73622af5644db7fbc3",
     "grant-peer-access.yml": "ce7c9edd9b6892ba67aef185aba9ec7714d70e0d9f094a6dfaa0056b4d5bd612",
+    "infisical-probe.yml": "96c39fee86151c56c1719a1eb7c50754b05bdbda2d45ad534aa5e1e229b45726",
     "issue-a-creds-to-b.yml": "cdd8a05d7eb726e0d1d003b025c36a81fd55da379de24b45c0535281cb4b62ec",
     "platform-drift-check.yml": "c729d0358162071f2708255a6c6091c8ee9bf96bf308706882e5282297c61978",
     "policy-check.yml": "2f960a059197634c0018cc51036324b89840681c61b664bd6fe3e340cfb0361d",
@@ -25,6 +26,6 @@
     "verify-omnara.yml": "5c8ed134460513bf2dcc1671e1a07a7690a96272e92579b93d6adac12b3cbf44",
     "verify-talos-nodes.yml": "45cd369c2db7437a55d1a0d1737c85f191366a5c01964ea4d79155fce705e8d0"
   },
-  "_generated_at": "2026-12-17T13:20:00Z",
+  "_generated_at": "2026-12-17T13:35:00Z",
   "_note": "workflow 文件基线。任何 .github/workflows 变更后必须同步更新此文件（PR 中可见）。由 ci/check_drift.py 校验。"
 }

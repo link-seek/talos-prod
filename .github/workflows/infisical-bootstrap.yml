@@ -123,6 +123,11 @@ jobs:
           INFISICAL_ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
           INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
         run: python3 ci/infisical_bootstrap.py bootstrap
+      - name: cleanup（删 Kyverno 例外对象）
+        if: inputs.stage == 'cleanup'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+        run: python3 ci/infisical_bootstrap.py cleanup
       - name: verify
         if: inputs.stage == 'verify' || inputs.stage == 'finish' || inputs.stage == 'all'
         env:

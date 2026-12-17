@@ -29,6 +29,6 @@
     "verify-omnara.yml": "5c8ed134460513bf2dcc1671e1a07a7690a96272e92579b93d6adac12b3cbf44",
     "verify-talos-nodes.yml": "45cd369c2db7437a55d1a0d1737c85f191366a5c01964ea4d79155fce705e8d0"
   },
-  "_generated_at": "2026-12-17T18:50:00Z",
+  "_generated_at": "2026-12-17T18:58:00Z",
   "_note": "workflow 文件基线。任何 .github/workflows 变更后必须同步更新此文件（PR 中可见）。由 ci/check_drift.py 校验。"
 }

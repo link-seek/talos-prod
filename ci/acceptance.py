@@ -171,7 +171,8 @@ def check_g6_seed():
 def check_g5_more():
     pairs = (("opencode-team", "opencode-team-env", 12), ("opencode-xieyucheng", "opencode-xieyucheng-env", 15),
              ("gateway", "opencode-tunnel", 1), ("gateway", "go-proxy-redact", 1),
-             ("cognee-trial", "cognee-trial-env", 14), ("cognee-trial", "cognee-broker-env", 2))
+             ("cognee-trial", "cognee-trial-env", 14), ("cognee-trial", "cognee-broker-env", 2),
+             ("opencode-boss-test", "opencode-boss-test-infisical", 5))
     if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
         for ns, _, _ in pairs:
             add("G5", f"G5 {ns} Secret key 数一致", "SKIP", "未启用集群检查")

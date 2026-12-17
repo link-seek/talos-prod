@@ -109,6 +109,20 @@ def check_g0():
 
 
 
+
+def check_g5_more():
+    pairs = (("opencode-team", "opencode-team-env", 12), ("opencode-xieyucheng", "opencode-xieyucheng-env", 15))
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        for ns, _, _ in pairs:
+            add("G5", f"G5 {ns} Secret key 数一致", "SKIP", "未启用集群检查")
+        return
+    for ns, sec, want in pairs:
+        out = subprocess.run(["kubectl", "-n", ns, "get", "secret", sec, "-o", "json"],
+                             capture_output=True, text=True, timeout=60)
+        n = len((json.loads(out.stdout).get("data") or {})) if out.returncode == 0 else -1
+        add("G5", f"G5 {ns} Secret key 数一致", "PASS" if n == want else "FAIL",
+            f"keys={n} want={want}")
+
 def check_g5_k8s():
     items = ("G5 yingxin CR Ready", "G5 yingxin Secret key 数=12",
              "G5 yingxin Deployment 已加 auto-reload")
@@ -372,6 +386,7 @@ def main():
     check_g0()
     check_g1_k8s()
     check_g3_k8s()
+    check_g5_more()
     check_g5_k8s()
     check_g4_k8s()
     check_g4_roll()

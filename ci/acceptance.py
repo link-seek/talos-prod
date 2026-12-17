@@ -150,6 +150,28 @@ def check_g4_k8s():
     add("G4", "G4 Deployment 已加 auto-reload 注解", "PASS" if resp else "FAIL",
         "present" if resp else "missing")
 
+
+def check_g4_roll():
+    out = subprocess.run(["gh", "run", "list", "-R", REPO,
+                          "--workflow", "infisical-canary-roll.yml",
+                          "--limit", "1", "--json", "databaseId,conclusion,createdAt"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0 or not out.stdout.strip():
+        add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "WARN", "读不到 run 列表")
+        return
+    try:
+        runs = json.loads(out.stdout)
+    except Exception:
+        add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "WARN", "run 列表解析失败")
+        return
+    if not runs:
+        add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "FAIL", "没有 canary-roll run")
+        return
+    r = runs[0]
+    ok = r.get("conclusion") == "success"
+    add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "PASS" if ok else "FAIL",
+        f"run={r.get('databaseId')} conclusion={r.get('conclusion')} at={r.get('createdAt')}")
+
 def check_g2_obs():
     ak, sk = os.environ.get("HUAWEI_AK", ""), os.environ.get("HUAWEI_SK", "")
     if not (ak and sk):
@@ -194,7 +216,7 @@ def check_later():
         ("G2 恢复演练可读回 secret", "待演练实现"),
         ("G3 operator Ready + CRD 齐全", "待 G3 实施"),
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
-        ("G4 canary 改值 ≤60s + auto-reload", "待 G4 实施"),
+
         ("G5 迁移后 key 集合一致", "待 G5 实施"),
         ("G6 命令式 Secret 引用数=0（排除 SOPS）", "待 G6 实施"),
         ("G6 app-deployer 应用 ns 不可写 secret", "待 G6 实施"),
@@ -302,6 +324,7 @@ def main():
     check_g1_k8s()
     check_g3_k8s()
     check_g4_k8s()
+    check_g4_roll()
     check_g2_obs()
     if args.scope == "full":
         check_later()

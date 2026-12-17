@@ -104,6 +104,45 @@ def check_g0():
     add("G0", "environment secret 由 G1 流水线写入", "PENDING", "G1 前不检查（无权限列 secret）")
 
 
+
+# ---------------- G1/G2 可观测检查 ----------------
+
+def check_g2_obs():
+    ak, sk = os.environ.get("HUAWEI_AK", ""), os.environ.get("HUAWEI_SK", "")
+    if not (ak and sk):
+        add("G2", "OBS 最新 dump 新鲜度 <26h", "SKIP", "缺少 HUAWEI_AK/SK")
+        return
+    url = ("https://robotwin-assets.obs.cn-north-4.myhuaweicloud.com"
+           "/?prefix=talos-poc/infisical/&max-keys=50")
+    out = subprocess.run(["curl", "-sS", "--aws-sigv4", "aws:amz:cn-north-4:s3",
+                          "--user", f"{ak}:{sk}", url], capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        add("G2", "OBS 最新 dump 新鲜度 <26h", "FAIL", "OBS 列表请求失败")
+        return
+    import re
+    import datetime as _dt
+    keys = re.findall(r"<Key>([^<]+)</Key>", out.stdout)
+    times = re.findall(r"<LastModified>([^<]+)</LastModified>", out.stdout)
+    if not keys:
+        add("G2", "OBS 最新 dump 新鲜度 <26h", "FAIL", "OBS 前缀下没有对象")
+        return
+    stamps = []
+    for t in times:
+        try:
+            stamps.append(_dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%S.%fZ"))
+        except ValueError:
+            try:
+                stamps.append(_dt.datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                pass
+    if not stamps:
+        add("G2", "OBS 最新 dump 新鲜度 <26h", "WARN", f"objects={len(keys)} 但无 LastModified")
+        return
+    newest = max(stamps)
+    age_h = (_dt.datetime.utcnow() - newest).total_seconds() / 3600
+    add("G2", "OBS 最新 dump 新鲜度 <26h", "PASS" if age_h < 26 else "FAIL",
+        f"age={age_h:.1f}h objects={len(keys)} newest={newest.isoformat() + 'Z'}")
+
 # ---------------- 后续阶段：未实现则 SKIP ----------------
 
 def check_later():
@@ -111,7 +150,7 @@ def check_later():
         ("G1 根材料入集群（infisical-env 三键）", "待 G1 实施"),
         ("G1 ci-writer / operator-reader 可登录", "待 G1 实施"),
         ("G1 root token 不在任何 k8s Secret", "待 G1 实施"),
-        ("G2 pg_dump 备份新鲜度 <26h", "待 G2 实施"),
+        ("G2 恢复演练可读回 secret", "待演练实现"),
         ("G2 恢复演练可读回 secret", "待 G2 实施"),
         ("G3 operator Ready + CRD 齐全", "待 G3 实施"),
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
@@ -156,6 +195,7 @@ def main():
     ap.add_argument("--scope", choices=["g0", "full"], default="g0")
     args = ap.parse_args()
     check_g0()
+    check_g2_obs()
     if args.scope == "full":
         check_later()
     return render(args.scope)

@@ -133,6 +133,30 @@ def check_g5_erpnext():
         "no refs" if not refs else "refs=" + ",".join(sorted(refs)))
 
 
+
+def check_soak():
+    try:
+        data = json.load(open("ci/soak.json", encoding="utf-8"))
+    except Exception:
+        add("G6", "soak ≥7 天（已迁应用）", "FAIL", "ci/soak.json 缺失")
+        return
+    import datetime as _dt
+    today = _dt.date.today()
+    rows, worst = [], None
+    for a in data.get("apps", []):
+        try:
+            d0 = _dt.date.fromisoformat(a["migrated_at"])
+        except Exception:
+            continue
+        days = (today - d0).days
+        rows.append(f"{a['ns']}/{a['secret']}={days}d")
+        worst = days if worst is None else min(worst, days)
+    if worst is None:
+        add("G6", "soak ≥7 天（已迁应用）", "FAIL", "无有效起点")
+        return
+    add("G6", "soak ≥7 天（已迁应用）", "PASS" if worst >= 7 else "PENDING",
+        f"min={worst}d " + " ".join(rows))
+
 def check_g6_seed():
     try:
         s = open(".github/workflows/seed-k8s-secret.yml", encoding="utf-8").read()
@@ -428,6 +452,7 @@ def main():
     check_g5_erpnext()
     check_g5_more()
     check_g6_seed()
+    check_soak()
     check_g5_k8s()
     check_g4_k8s()
     check_g4_roll()

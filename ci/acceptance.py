@@ -189,6 +189,40 @@ def check_g1_k8s():
     add("G1", "root token 不在任何 k8s Secret", "PASS" if not hits else "FAIL",
         "none" if not hits else "hits=" + ",".join(hits))
 
+
+def check_g3_k8s():
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        for item in ("G3 operator Ready", "G3 CRD 齐全（9 个）",
+                     "G3 业务镜像已 digest pin", "G3 Kyverno 例外已删除"):
+            add("G3", item, "SKIP", "未启用集群检查")
+        return
+    out = subprocess.run(["kubectl", "-n", "infisical-operator", "get", "deploy",
+                          "infisical-opera-controller-manager", "-o", "jsonpath={.status.readyReplicas}/{.status.replicas}"],
+                         capture_output=True, text=True, timeout=60)
+    val = (out.stdout or "").strip()
+    add("G3", "G3 operator Ready", "PASS" if out.returncode == 0 and val.split("/")[0] not in ("", "0") else "FAIL",
+        f"ready={val}")
+    out = subprocess.run(["kubectl", "get", "crd", "-o", "name"], capture_output=True, text=True, timeout=60)
+    names = [n for n in (out.stdout or "").splitlines() if "secrets.infisical.com" in n]
+    add("G3", "G3 CRD 齐全（9 个）", "PASS" if len(names) >= 9 else "FAIL", f"count={len(names)}")
+    imgs = {}
+    for d in ("infisical", "infisical-postgres", "infisical-redis"):
+        out = subprocess.run(["kubectl", "-n", "infisical", "get", "deploy", d,
+                              "-o", "jsonpath={.spec.template.spec.containers[0].image}"],
+                             capture_output=True, text=True, timeout=60)
+        imgs[d] = (out.stdout or "").strip()
+    bad = [d for d, i in imgs.items() if "@sha256:" not in i]
+    add("G3", "G3 业务镜像已 digest pin", "PASS" if not bad else "FAIL",
+        "all-pinned" if not bad else "unpinned=" + ",".join(bad))
+    out = subprocess.run(["kubectl", "get", "policyexception", "-o", "name"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        add("G3", "G3 Kyverno 例外已删除", "WARN", "无权读 policyexception")
+    else:
+        hits = [x for x in (out.stdout or "").splitlines() if "infisical-latest" in x]
+        add("G3", "G3 Kyverno 例外已删除", "PASS" if not hits else "FAIL",
+            "none" if not hits else ",".join(hits))
+
 def render(scope):
     order = {"FAIL": 0, "WARN": 1, "PENDING": 2, "PASS": 3, "SKIP": 4}
     w1 = max(len(r[1]) for r in results) if results else 10
@@ -223,6 +257,7 @@ def main():
     args = ap.parse_args()
     check_g0()
     check_g1_k8s()
+    check_g3_k8s()
     check_g2_obs()
     if args.scope == "full":
         check_later()

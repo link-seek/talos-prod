@@ -61,5 +61,12 @@ jobs:
             if curl -sf -m 3 -o /dev/null http://127.0.0.1:18080/api/status; then break; fi
             sleep 2
           done
-          curl -s -m 5 http://127.0.0.1:18080/api/status | head -c 200; echo
+          curl -s -m 5 http://127.0.0.1:18080/api/status; echo
+          echo "=== DB 只读计数（不打印任何值）==="
+          kubectl -n "$NS" exec deploy/infisical-postgres -- sh -c '
+            for t in users workspace projects secrets identities; do
+              n=$(psql -U infisical -d infisical -tAc "select count(*) from $t" 2>/dev/null || echo NA)
+              echo "$t=$n"
+            done
+          '
           echo "PROBE_DONE"

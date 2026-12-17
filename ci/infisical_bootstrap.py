@@ -373,6 +373,28 @@ def cmd_cleanup():
         fatal("删除 policyexception 失败: " + (out.stderr or "")[:200])
     print("policyexception infisical-latest: deleted")
     return 0
+
+def cmd_rbac_audit():
+    import base64 as _b
+    rb = kube("get", "rolebinding", "-A", "-o", "json")
+    crb = kube("get", "clusterrolebinding", "-o", "json")
+    hits = []
+    for src, items in (("RoleBinding", (json.loads(rb.stdout).get("items") if rb.returncode == 0 else []) or []),
+                       ("ClusterRoleBinding", (json.loads(crb.stdout).get("items") if crb.returncode == 0 else []) or [])):
+        for it in items:
+            subs = it.get("subjects") or []
+            if any(s.get("kind") == "ServiceAccount" and s.get("name") == "app-deployer"
+                   and s.get("namespace") == "kube-system" for s in subs):
+                hits.append((src, it["metadata"].get("namespace", "-"), it["metadata"]["name"],
+                             (it.get("roleRef") or {}).get("kind"), (it.get("roleRef") or {}).get("name")))
+    if not hits:
+        print("rbac-audit: 未找到 app-deployer 绑定（可能需要 admin 权限）")
+        return 3
+    print("rbac-audit: app-deployer bindings =", len(hits))
+    for h in hits:
+        print(f"  {h[0]} {h[1]}/{h[2]} -> {h[3]}/{h[4]}")
+    return 0
+
 def cmd_verify():
     ok = True
     # 1) root token 不在任何 k8s Secret（按 key 名 probes）
@@ -404,11 +426,11 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup"])
+    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "sync-gh": cmd_sync_gh, "rebuild": cmd_rebuild,
             "bootstrap": cmd_bootstrap, "verify": cmd_verify,
-            "cleanup": cmd_cleanup}[a.cmd]()
+            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit}[a.cmd]()
 
 
 if __name__ == "__main__":

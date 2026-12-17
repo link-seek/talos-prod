@@ -7,7 +7,7 @@ on:
       stage:
         description: "plan | sync-gh | rebuild | bootstrap | verify | all"
         type: choice
-        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, all]
+        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, all]
         default: plan
         required: true
       confirm:

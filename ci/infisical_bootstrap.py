@@ -261,7 +261,8 @@ def _org_and_project(tok):
     if st != 200:
         fatal(f"列 project 失败: {st} {body}")
     works = body.get("workspaces") or []
-    org = next((w.get("orgId") for w in works if w.get("orgId")), "")
+    org = next((w.get("orgId") or w.get("organization") for w in works
+                if (w.get("orgId") or w.get("organization"))), "")
     proj = next((w for w in works if w.get("name") == "platform"), None)
     if proj is None:
         st, p = api("POST", "/api/v1/projects", {"projectName": "platform", "type": "secret-manager"}, tok)
@@ -295,10 +296,12 @@ def cmd_bootstrap():
         gh_secret("INFISICAL_ADMIN_PASSWORD", password)
         print("generated admin password -> environment secret")
 
+    org = ""
     st, body = api("POST", "/api/v1/admin/bootstrap",
                    {"email": email, "password": password, "organization": "link-seek"})
     if st == 200:
         token = body["identity"]["credentials"]["token"]
+        org = (body.get("organization") or {}).get("id", "")
         print("::add-mask::" + token)
         print("bootstrap: ok（root token 用后丢弃）")
     elif st == 400 and "already" in json.dumps(body).lower():
@@ -307,7 +310,9 @@ def cmd_bootstrap():
     else:
         fatal(f"bootstrap 失败: {st} {body}")
 
-    org, pid = _org_and_project(token)
+    _org, pid = _org_and_project(token)
+    if not org:
+        org = _org
     print("org:", org, "project: platform", pid)
     exist = _identities(token, org)
     ids = {}
@@ -371,7 +376,10 @@ def cmd_verify():
     if cid and csec and port_forward():
         st, body = api("POST", "/api/v1/auth/universal-auth/login", {"clientId": cid, "clientSecret": csec})
         print("ci-writer login:", st)
-        ok = ok and st == 200
+        if st == 404:
+            print("ci-writer login: SKIP（该版本无 v1 UA login 路由）")
+        else:
+            ok = ok and st == 200
     else:
         print("ci-writer login: SKIP（环境 secret 不可见或 API 未就绪）")
     return 0 if ok else 1

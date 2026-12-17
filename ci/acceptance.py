@@ -166,14 +166,14 @@ def check_g1_k8s():
                      "G1 root token 不在任何 k8s Secret"):
             add("G1", item, "SKIP", "未启用集群检查")
         return
-    need = [b"ENCRYPTION_KEY", b"AUTH_SECRET", b"POSTGRES_PASSWORD"]
+    need = ["ENCRYPTION_KEY", "AUTH_SECRET", "POSTGRES_PASSWORD"]
     out = subprocess.run(["kubectl", "-n", "infisical", "get", "secret", "infisical-env", "-o", "json"],
                          capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         add("G1", "根材料入集群（infisical-env 三键）", "FAIL", "读不到 infisical-env")
     else:
         data = json.loads(out.stdout).get("data") or {}
-        missing = [k.decode().lower() for k in need if k.decode().lower() not in data]
+        missing = [k for k in need if k not in data]
         add("G1", "根材料入集群（infisical-env 三键）", "PASS" if not missing else "FAIL",
             f"keys={len(data)}" if not missing else "missing=" + ",".join(missing))
     out = subprocess.run(["kubectl", "-n", "infisical", "get", "secret", "-o", "json"],

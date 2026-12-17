@@ -101,7 +101,7 @@ jobs:
         if: inputs.stage == 'sync-gh' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
         run: python3 ci/infisical_bootstrap.py sync-gh
       - name: rebuild（先 dump 校验，再重建空库）
         if: inputs.stage == 'rebuild' || inputs.stage == 'all'
@@ -119,7 +119,7 @@ jobs:
         if: inputs.stage == 'bootstrap' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
           INFISICAL_ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
           INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
         run: python3 ci/infisical_bootstrap.py bootstrap

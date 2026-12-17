@@ -1,6 +1,6 @@
 {
   "_files": {
-    "accept-platform-secret.yml": "4cac88f8862b6d0691418581cff1f6c0c2b50f104b51bc4d7517046c10219cdc",
+    "accept-platform-secret.yml": "dfceee1df925e94d7796f99e746cee24db4ece7f75b6f0560a8c7ecccb49943f",
     "ai-eval.yml": "f71c93e40b3fce6292e777686a24cd2c509399968640d44da2de46da19a57349",
     "ai-propose.yml": "65ac1814151cec4ad62073c0f6c4029ad8d19c762bbf01f197e291f558ce6d73",
     "ai-triage.yml": "8b844a3b216bffaec31e0aee0c0d3e684a15ec324e465b5dbbcfd2ee0b2ea08f",
@@ -28,6 +28,6 @@
     "verify-omnara.yml": "5c8ed134460513bf2dcc1671e1a07a7690a96272e92579b93d6adac12b3cbf44",
     "verify-talos-nodes.yml": "45cd369c2db7437a55d1a0d1737c85f191366a5c01964ea4d79155fce705e8d0"
   },
-  "_generated_at": "2026-12-17T17:35:00Z",
+  "_generated_at": "2026-12-17T17:45:00Z",
   "_note": "workflow 文件基线。任何 .github/workflows 变更后必须同步更新此文件（PR 中可见）。由 ci/check_drift.py 校验。"
 }

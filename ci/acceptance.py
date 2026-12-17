@@ -110,6 +110,39 @@ def check_g0():
 
 
 
+
+def check_g5_erpnext():
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        add("G5", "G5 erpnext 无 Secret 引用（N/A）", "SKIP", "未启用集群检查")
+        return
+    out = subprocess.run(["kubectl", "-n", "erpnext", "get", "deploy", "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    refs = set()
+    if out.returncode == 0:
+        for d in json.loads(out.stdout).get("items", []):
+            for c in d["spec"]["template"]["spec"].get("containers", []):
+                for e in c.get("envFrom") or []:
+                    if e.get("secretRef"):
+                        refs.add(e["secretRef"]["name"])
+                for e in c.get("env") or []:
+                    vf = e.get("valueFrom") or {}
+                    if vf.get("secretKeyRef"):
+                        refs.add(vf["secretKeyRef"]["name"])
+    add("G5", "G5 erpnext 无 Secret 引用（N/A）", "PASS" if not refs else "WARN",
+        "no refs" if not refs else "refs=" + ",".join(sorted(refs)))
+
+
+def check_g6_seed():
+    try:
+        s = open(".github/workflows/seed-k8s-secret.yml", encoding="utf-8").read()
+    except FileNotFoundError:
+        add("G6", "G6 seed 收窄（dry-run 默认 + allowlist）", "FAIL", "文件缺失")
+        return
+    ok = ("namespace allowlist" in s)
+    m = re.search(r"dry_run:.{0,200}?default: true", s, re.S)
+    add("G6", "G6 seed 收窄（dry-run 默认 + allowlist）", "PASS" if ok and m else "FAIL",
+        f"allowlist={ok} dryrun_default={'yes' if m else 'no'}")
+
 def check_g5_more():
     pairs = (("opencode-team", "opencode-team-env", 12), ("opencode-xieyucheng", "opencode-xieyucheng-env", 15),
              ("gateway", "opencode-tunnel", 1), ("gateway", "go-proxy-redact", 1),
@@ -265,8 +298,8 @@ def check_later():
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
 
 
-        ("G6 命令式 Secret 引用数=0（排除 SOPS）", "待 G6 实施"),
-        ("G6 app-deployer 应用 ns 不可写 secret", "待 G6 实施"),
+        ("G6 旧 Secret 删除（逐 ns）", "待审批执行"),
+        ("G6 app-deployer RBAC 收紧", "待审批执行"),
     ]:
         add("LATER", item, "SKIP", reason)
 
@@ -391,7 +424,9 @@ def main():
     check_g0()
     check_g1_k8s()
     check_g3_k8s()
+    check_g5_erpnext()
     check_g5_more()
+    check_g6_seed()
     check_g5_k8s()
     check_g4_k8s()
     check_g4_roll()

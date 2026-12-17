@@ -84,6 +84,27 @@ def ci_login():
     fatal(f"ci-writer login 失败: {last}")
 
 
+def admin_login():
+    email = os.environ.get("ADMIN_EMAIL", "")
+    pw = os.environ.get("ADMIN_PASSWORD", "")
+    if not email or not pw:
+        fatal("ADMIN_EMAIL/ADMIN_PASSWORD 缺失")
+    last = None
+    for path in ("/api/v3/auth/login", "/api/v1/auth/login", "/api/v2/auth/login"):
+        st, body = api("POST", path, {"email": email, "password": pw})
+        if st == 200:
+            tok = body.get("accessToken") or body.get("token") or (body.get("data") or {}).get("token") or ""
+            if not tok:
+                fatal(f"admin login 无 token: {sorted(body)}")
+            print("::add-mask::" + tok)
+            print("admin login via", path)
+            return tok
+        last = (path, st, body)
+        if st != 404:
+            break
+    fatal(f"admin login 失败: {last}")
+
+
 def list_projects(tok):
     st, body = api("GET", "/api/v1/workspace", token=tok)
     if st != 200:
@@ -95,6 +116,7 @@ def main():
     if not port_forward():
         fatal("API 未就绪")
     tok = ci_login()
+    adm = admin_login()
     works = list_projects(tok)
     proj = next((w for w in works if w.get("slug") == SLUG), None)
     org = next((w.get("orgId") for w in works if w.get("orgId")), "")
@@ -106,7 +128,7 @@ def main():
         proj = p.get("project") or p
     pid = proj.get("id") or proj.get("_id")
     print("project:", SLUG, pid)
-    st, body = api("GET", f"/api/v1/identities?orgId={org}", token=tok)
+    st, body = api("GET", f"/api/v1/identities?orgId={org}", token=adm)
     exist = {}
     if st == 200:
         for i in (body.get("identities") or []):
@@ -119,17 +141,17 @@ def main():
         print("identity: reuse", iid)
     else:
         st, ident = api("POST", "/api/v1/identities",
-                        {"name": name, "organizationId": org, "role": "member"}, tok)
+                        {"name": name, "organizationId": org, "role": "member"}, adm)
         if st not in (200, 201):
             fatal(f"建 identity 失败: {st} {ident}")
         iid = ident["identity"]["id"]
         print("identity: created", iid)
     st, att = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
                   {"clientSecretTrustedIps": TRUSTED, "accessTokenTrustedIps": TRUSTED,
-                   "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, tok)
+                   "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, adm)
     if st not in (200, 201) and "already" not in json.dumps(att).lower():
         fatal(f"附着 UA 失败: {st} {att}")
-    st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, tok)
+    st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, adm)
     if st not in (200, 201):
         fatal(f"建 client secret 失败: {st} {cs}")
     cid = (cs.get("clientId") or (cs.get("clientSecretData") or {}).get("clientId")
@@ -139,7 +161,7 @@ def main():
         fatal("client 凭据解析失败")
     print("::add-mask::" + csec)
     st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
-                  {"roles": [{"role": ROLE}]}, tok)
+                  {"roles": [{"role": ROLE}]}, adm)
     if st not in (200, 201) and "already" not in json.dumps(mem).lower():
         fatal(f"加入 project 失败: {st} {mem}")
     # 落 <ns>-ua

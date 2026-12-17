@@ -117,7 +117,6 @@ def main():
     if not port_forward():
         fatal("API 未就绪")
     tok = ci_login()
-    adm = admin_login()
     works = list_projects(tok)
     proj = next((w for w in works if w.get("slug") == SLUG), None)
     org = next((w.get("orgId") for w in works if w.get("orgId")), "")
@@ -136,43 +135,19 @@ def main():
         for path in ("/api/v1/organization", "/api/v3/organization", "/api/v1/organization/overview"):
             st, body = api("GET", path, token=adm)
             print("org probe", path, st, sorted(body) if isinstance(body, dict) else type(body).__name__)
-    OH = {"X-Org-Id": org}
-    st, body = api("GET", f"/api/v1/identities?orgId={org}", token=adm, hdr=OH)
-    exist = {}
-    if st == 200:
-        for i in (body.get("identities") or []):
-            ident = i.get("identity") or {}
-            if ident.get("name"):
-                exist[ident["name"]] = ident
-    name = f"{NS}-operator"
-    if name in exist:
-        iid = exist[name]["id"]
-        print("identity: reuse", iid)
-    else:
-        st, ident = api("POST", "/api/v1/identities",
-                        {"name": name, "organizationId": org, "role": "member"}, adm, OH)
-        if st not in (200, 201):
-            fatal(f"建 identity 失败: {st} {ident}")
-        iid = ident["identity"]["id"]
-        print("identity: created", iid)
-    st, att = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
-                  {"clientSecretTrustedIps": TRUSTED, "accessTokenTrustedIps": TRUSTED,
-                   "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, adm, OH)
-    if st not in (200, 201) and "already" not in json.dumps(att).lower():
-        fatal(f"附着 UA 失败: {st} {att}")
-    st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, adm, OH)
-    if st not in (200, 201):
-        fatal(f"建 client secret 失败: {st} {cs}")
-    cid = (cs.get("clientId") or (cs.get("clientSecretData") or {}).get("clientId")
-           or (att.get("identityUniversalAuth") or {}).get("clientId"))
-    csec = cs.get("clientSecret") or (cs.get("data") or {}).get("clientSecret")
-    if not cid or not csec:
-        fatal("client 凭据解析失败")
-    print("::add-mask::" + csec)
-    st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
-                  {"roles": [{"role": ROLE}]}, adm, OH)
+    reader_id = os.environ.get("READER_ID", "")
+    if not reader_id:
+        fatal("READER_ID 缺失（environment secret INFISICAL_OPERATOR_IDENTITY_ID）")
+    st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{reader_id}",
+                  {"roles": [{"role": ROLE}]}, tok)
     if st not in (200, 201) and "already" not in json.dumps(mem).lower():
-        fatal(f"加入 project 失败: {st} {mem}")
+        fatal(f"共享 reader 加入 project 失败: {st} {mem}")
+    print("membership: operator-reader ->", SLUG, "role", ROLE)
+    cid = os.environ.get("READER_CLIENT_ID", "")
+    csec = os.environ.get("READER_CLIENT_SECRET", "")
+    if not cid or not csec:
+        fatal("READER_CLIENT_ID/SECRET 缺失")
+    print("::add-mask::" + csec)
     # 落 <ns>-ua
     out = sh(["kubectl", "-n", NS, "create", "secret", "generic", f"{NS}-ua",
               f"--from-literal=clientId={cid}", f"--from-literal=clientSecret={csec}",

@@ -10,11 +10,9 @@
     "infisical-app-identity.yml": "a0e149a63e5d26ab3feb440dfa2a0191bf3da5092ef601f4d09239f930b00a74",
     "infisical-backup-sync.yml": "26fc2bf5f8c000462006f2014392a11234e30e9995aee49071704a5cca562fb1",
     "infisical-bootstrap.yml": "41f4a5cc1c062279cc254b6c0b3aea17a796de7cdd5048284e67517257388f29",
-    "infisical-canary-roll.yml": "84c80693ac23ff3621fa0d6ba4b1cdb77d45670f27874deac4157261ffe0690a",
     "infisical-drill.yml": "f62e496081135aee5a8653fb37f8b644fdd357979627584d40eec9908bc5495d",
-    "infisical-migrate-app.yml": "f7be67e189a576c28f6e79207bd747ae48d35fdef5b54b9e1081a66379e085db",
     "infisical-probe.yml": "57486ca95111138562dabb3fea8451105788c9e251e93faefdcf4b1fb0f8d5aa",
-    "infisical-provision-app.yml": "dcaa5c23a9b8638d0f8fe9a5c9835696b286cd2f0ef5cb57e97723542251d7c3",
+    "infisical-write-values.yml": "93c108f33484c3cd304d2cb68cb34510347c6c715881a946e1a0ced2860066f0",
     "issue-a-creds-to-b.yml": "cdd8a05d7eb726e0d1d003b025c36a81fd55da379de24b45c0535281cb4b62ec",
     "platform-drift-check.yml": "c729d0358162071f2708255a6c6091c8ee9bf96bf308706882e5282297c61978",
     "policy-check.yml": "2f960a059197634c0018cc51036324b89840681c61b664bd6fe3e340cfb0361d",
@@ -33,6 +31,6 @@
     "verify-omnara.yml": "5c8ed134460513bf2dcc1671e1a07a7690a96272e92579b93d6adac12b3cbf44",
     "verify-talos-nodes.yml": "45cd369c2db7437a55d1a0d1737c85f191366a5c01964ea4d79155fce705e8d0"
   },
-  "_generated_at": "2026-12-18T01:00:00Z",
+  "_generated_at": "2026-12-18T02:30:00Z",
   "_note": "workflow 文件基线。任何 .github/workflows 变更后必须同步更新此文件（PR 中可见）。由 ci/check_drift.py 校验。"
 }

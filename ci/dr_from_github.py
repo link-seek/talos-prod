@@ -67,8 +67,14 @@ def wait_ready():
         time.sleep(3)
     print("== docker ps ==")
     print(sh(["docker", "ps", "-a", "--format", "{{.Names}} {{.Status}}"]).stdout)
-    print("== infisical logs (tail) ==")
-    print(sh(["docker", "logs", "drillg-inf", "--tail", "80"]).stdout[-4000:])
+    print("== docker port ==")
+    print(sh(["docker", "port", "drillg-inf"]).stdout)
+    print("== in-container listen ==")
+    print(sh(["docker", "exec", "drillg-inf", "sh", "-c", "ss -lntp 2>/dev/null || netstat -lntp 2>/dev/null || true"]).stdout)
+    print("== in-container status ==")
+    print(sh(["docker", "exec", "drillg-inf", "sh", "-c", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/status || true"]).stdout)
+    print("== infisical logs (grep) ==")
+    print(sh(["docker", "logs", "drillg-inf", "--tail", "400"]).stdout[-6000:])
     fatal("/api/status 未就绪")
 
 

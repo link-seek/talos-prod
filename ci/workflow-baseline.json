@@ -8,7 +8,7 @@
     "build-talos-oci-image.yml": "51b9ea859dea716857451dc3c873497faabdb8fcc86c5c73622af5644db7fbc3",
     "grant-peer-access.yml": "ce7c9edd9b6892ba67aef185aba9ec7714d70e0d9f094a6dfaa0056b4d5bd612",
     "infisical-backup-sync.yml": "26fc2bf5f8c000462006f2014392a11234e30e9995aee49071704a5cca562fb1",
-    "infisical-bootstrap.yml": "93eec87946d9b0af92f504d98ba4237934063c2fb8de178bec6ebceaf8762f8c",
+    "infisical-bootstrap.yml": "3477c997c7f803c9bcdb31da69e007cdfc9dcca5f2bfa235fd341d9c4791c2e2",
     "infisical-canary-roll.yml": "84c80693ac23ff3621fa0d6ba4b1cdb77d45670f27874deac4157261ffe0690a",
     "infisical-drill.yml": "f62e496081135aee5a8653fb37f8b644fdd357979627584d40eec9908bc5495d",
     "infisical-migrate-app.yml": "f7be67e189a576c28f6e79207bd747ae48d35fdef5b54b9e1081a66379e085db",
@@ -32,6 +32,6 @@
     "verify-omnara.yml": "5c8ed134460513bf2dcc1671e1a07a7690a96272e92579b93d6adac12b3cbf44",
     "verify-talos-nodes.yml": "45cd369c2db7437a55d1a0d1737c85f191366a5c01964ea4d79155fce705e8d0"
   },
-  "_generated_at": "2026-12-17T21:45:00Z",
+  "_generated_at": "2026-12-18T00:10:00Z",
   "_note": "workflow 文件基线。任何 .github/workflows 变更后必须同步更新此文件（PR 中可见）。由 ci/check_drift.py 校验。"
 }

@@ -84,10 +84,16 @@ def login():
 
 
 def parse_blob(text):
-    out, bad = {}, []
+    """返回 (sections, bad)。sections: {slug: {KEY: value}}；[slug] 分段头。"""
+    sections, bad, cur = {}, [], ""
     for i, line in enumerate(text.splitlines(), 1):
         line = line.rstrip("\r")
         if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        st = line.strip()
+        if st.startswith("[") and st.endswith("]"):
+            cur = st[1:-1].strip()
+            sections.setdefault(cur, {})
             continue
         if "=" not in line:
             bad.append(f"line {i}: missing '='")
@@ -97,8 +103,8 @@ def parse_blob(text):
         if not k or not k.replace("_", "").replace("-", "").isalnum():
             bad.append(f"line {i}: bad key {k!r}")
             continue
-        out[k] = v
-    return out, bad
+        sections.setdefault(cur, {})[k] = v
+    return sections, bad
 
 
 def project(tok, slug):
@@ -133,9 +139,22 @@ def main():
         fatal(f"project_slug 不在白名单: {slug}")
     dry = os.environ.get("DRY_RUN", "true") == "true"
     allow_delete = os.environ.get("ALLOW_DELETE", "")
-    batch, bad = parse_blob(os.environ.get("BATCH", ""))
+    sections, bad = parse_blob(os.environ.get("BATCH", ""))
     if bad:
         fatal("blob 解析错误: " + "; ".join(bad))
+    if slug == "__list__":
+        if not pf():
+            fatal("API 未就绪")
+        tok = login()
+        st, w = api("GET", "/api/v1/workspace", token=tok)
+        if st != 200:
+            fatal(f"列 project 失败: {st}")
+        for x in sorted((w.get("workspaces") or []), key=lambda y: y.get("slug", "")):
+            print(f"{x.get('slug')}  keys_project={x.get('name')}")
+        return 0
+    if slug not in sections:
+        fatal(f"blob 缺少分段 [{slug}]（A 模式要求按 project 分段）")
+    batch = sections[slug]
     desired = {k: sha(v) for k, v in batch.items()}
     print("blob keys:", sorted(batch))
     if not pf():

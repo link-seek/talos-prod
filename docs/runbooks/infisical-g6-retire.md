@@ -83,7 +83,8 @@ subjects:
 ## 4. soak 观察
 
 `ci/soak.json` 已登记 8 个 Secret，起点 **2026-12-17**：
-- 验收表新增 `soak ≥7 天`：当前为 `PENDING`（min=0d），最早 2026-12-24 转 PASS。
+- 2026-12-18 经 owner 决定：**观察期由 7 天放宽为 12 小时**（`soak_hours: 12`）。
+- 验收按小时计算：未满 12h 为 `PENDING`，满 12h 后 `soak` 与「旧 Secret 已删除」检查会提示可执行。
 - 期间每日自动检查：CR Ready、备份新鲜度、OBS dump、漂移基线、canary 改值。
 
 ## 5. 审批闸门（执行前逐项确认）

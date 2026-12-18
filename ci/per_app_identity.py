@@ -78,7 +78,8 @@ def main():
     if not proj or not org:
         fatal("project/org 不存在")
     pid = proj.get("id") or proj.get("_id")
-    name = f"{NS}-operator"
+    secret = os.environ.get("UA_SECRET") or f"{NS}-own-ua"
+    name = secret.replace("-own-ua", "-operator")
     st, lst = api("GET", f"/api/v1/identities?orgId={org}", token=tok)
     ident = None
     if st == 200:

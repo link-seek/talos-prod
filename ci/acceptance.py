@@ -158,6 +158,29 @@ def check_soak():
         f"min={worst}d " + " ".join(rows))
 
 
+
+def check_g6_retire():
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        add("G6", "G6 旧 Secret 已删除", "SKIP", "未启用集群检查")
+        return
+    import datetime as _dt
+    try:
+        data = json.load(open("ci/soak.json", encoding="utf-8"))
+        days = min((_dt.date.today() - _dt.date.fromisoformat(a["migrated_at"])).days
+                   for a in data.get("apps", []))
+    except Exception:
+        days = 0
+    out = subprocess.run(["kubectl", "-n", "opencode-boss-test", "get", "secret",
+                          "opencode-boss-test-env", "-o", "name"],
+                         capture_output=True, text=True, timeout=30)
+    exists = out.returncode == 0 and (out.stdout or "").strip() != ""
+    if not exists:
+        add("G6", "G6 旧 Secret 已删除", "PASS", "opencode-boss-test-env absent")
+    elif days >= 7:
+        add("G6", "G6 旧 Secret 已删除", "FAIL", f"仍存在（soak {days}d 已满，可执行 retire-secret）")
+    else:
+        add("G6", "G6 旧 Secret 已删除", "PENDING", f"仍存在；soak {days}/7d，暂不删")
+
 def check_g6_rbac():
     ns_list = ("ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng",
                "opencode-yingxin", "poc-demo")
@@ -344,7 +367,7 @@ def check_later():
         ("G3 镜像 digest 与清单一致", "待 G3 实施"),
 
 
-        ("G6 旧 Secret 删除（逐 ns）", "待审批执行"),
+
 
     ]:
         add("LATER", item, "SKIP", reason)
@@ -473,6 +496,7 @@ def main():
     check_g5_erpnext()
     check_g5_more()
     check_g6_rbac()
+    check_g6_retire()
     check_g6_seed()
     check_soak()
     check_g5_k8s()

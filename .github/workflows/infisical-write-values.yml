@@ -1,32 +1,51 @@
-name: infisical-migrate-app
-# G5：把一个 ns 既有 Secret 的值迁入 Infisical，并落 <ns>-ua（ci-writer + operator-reader）。
+name: infisical-write-values
+# A 模式唯一写入口：GitHub environment secret (dotenv) → Infisical。
+# 固定流水线；无 schedule；写操作需 environment 审批 + confirm=CONFIRM。
 on:
   workflow_dispatch:
     inputs:
-      app_ns:
-        description: "应用 namespace"
-        default: "opencode-yingxin"
-        required: true
       project_slug:
-        description: "Infisical project slug"
-        default: "platform-opencode-yingxin"
+        description: "目标 project slug（白名单）"
+        default: "platform-opencode-boss-test"
         required: true
-      source_secret:
-        description: "源 k8s Secret 名"
-        default: "opencode-yingxin-env"
-        required: true
+      dry_run:
+        description: "true=只输出三类 diff，不写"
+        type: boolean
+        default: true
+      allow_delete:
+        description: "允许删除时填 CONFIRM（默认禁止）"
+        type: string
+        default: ""
+      verify_secret:
+        description: "写后校验的 k8s Secret（namespace/name，可空）"
+        type: string
+        default: "opencode-boss-test/opencode-boss-test-infisical"
+      confirm:
+        description: "非 dry-run 时必须输入 CONFIRM"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
-  group: infisical-migrate-app
+  group: infisical-write-values
   cancel-in-progress: false
 jobs:
-  migrate:
+  write:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: infisical-prod
     steps:
       - uses: actions/checkout@v4
+      - name: 闸门
+        env:
+          DRY: ${{ inputs.dry_run }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY" != "true" ]; then
+            [ "$CONFIRM" = "CONFIRM" ] || { echo "FAIL: 非 dry-run 必须 confirm=CONFIRM"; exit 1; }
+          fi
+          echo "gate ok (dry_run=$DRY)"
       - name: tailnet
         env:
           TS_API_KEY: ${{ secrets.TS_API_KEY }}
@@ -39,7 +58,7 @@ jobs:
             https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-migrate-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          sudo tailscale up --authkey="$KEY" --hostname="ci-writevalues-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
       - name: kubeconfig
         env:
           TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
@@ -53,15 +72,14 @@ jobs:
           talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
           sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig
           chmod 600 /tmp/admin.kubeconfig
-      - name: migrate
+      - name: 写值（三类 diff + 回读）
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-          APP_NS: ${{ inputs.app_ns }}
-          SECRET_NAME: ${{ inputs.source_secret }}
           PROJECT_SLUG: ${{ inputs.project_slug }}
+          BATCH: ${{ secrets.INFISICAL_WRITE_BATCH }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          ALLOW_DELETE: ${{ inputs.allow_delete }}
+          VERIFY_SECRET: ${{ inputs.verify_secret }}
           CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
           CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-          READER_ID: ${{ secrets.INFISICAL_OPERATOR_IDENTITY_ID }}
-          READER_CLIENT_ID: ${{ secrets.INFISICAL_OPERATOR_CLIENT_ID }}
-          READER_CLIENT_SECRET: ${{ secrets.INFISICAL_OPERATOR_CLIENT_SECRET }}
-        run: python3 ci/migrate_app.py
+        run: python3 ci/write_values.py

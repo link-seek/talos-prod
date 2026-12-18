@@ -1,0 +1,11 @@
+{
+  "measured_at": "2026-12-17T19:08:59Z",
+  "run_id": 50134237414,
+  "sync_seconds": 30.8,
+  "roll_seconds": 1.0,
+  "total_seconds": 31.8,
+  "pod_uid_before": "9ac8194d-c202-4891-b972-c449a65a93e1",
+  "pod_uid_after": "af6740fe-9df3-499b-8ccf-895809470e54",
+  "result": "CANARY_OK",
+  "_note": "G4 改值计时证据（流水线已归档；此文件为静态证据，验收直接读它）"
+}

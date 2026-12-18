@@ -135,7 +135,7 @@ def k8s_ver(verify):
 
 def main():
     slug = os.environ.get("PROJECT_SLUG", "")
-    if slug not in ALLOWED:
+    if slug != "__list__" and slug not in ALLOWED:
         fatal(f"project_slug 不在白名单: {slug}")
     dry = os.environ.get("DRY_RUN", "true") == "true"
     allow_delete = os.environ.get("ALLOW_DELETE", "")

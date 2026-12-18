@@ -379,6 +379,34 @@ RBAC_NS = ["ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng"
            "opencode-yingxin", "poc-demo"]
 
 
+
+def cmd_retire_secret():
+    ns = os.environ.get("RETIRE_NS", "")
+    name = os.environ.get("RETIRE_SECRET", "")
+    if not ns or not name:
+        fatal("RETIRE_NS/RETIRE_SECRET 缺失")
+    refs = []
+    for kind in ("deploy", "statefulset", "daemonset"):
+        out = kube("get", kind, "-A", "-o", "json")
+        if out.returncode != 0:
+            continue
+        for it in json.loads(out.stdout).get("items", []):
+            for c in it["spec"]["template"]["spec"].get("containers", []):
+                for e in c.get("envFrom") or []:
+                    if (e.get("secretRef") or {}).get("name") == name:
+                        refs.append(f"{it['metadata']['namespace']}/{it['metadata']['name']}")
+                for e in c.get("env") or []:
+                    vf = e.get("valueFrom") or {}
+                    if (vf.get("secretKeyRef") or {}).get("name") == name:
+                        refs.append(f"{it['metadata']['namespace']}/{it['metadata']['name']}")
+    if refs:
+        fatal(f"仍有引用，拒绝删除: {sorted(set(refs))[:5]}")
+    out = kube("-n", ns, "delete", "secret", name, "--ignore-not-found")
+    if out.returncode != 0:
+        fatal("删除失败: " + (out.stderr or "")[:200])
+    print(f"retired: {ns}/{name}")
+    return 0
+
 def cmd_rbac_apply():
     import json as _json
     cr = kube("get", "clusterrole", "edit", "-o", "json")
@@ -473,11 +501,11 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit", "rbac-apply"])
+    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit", "rbac-apply", "retire-secret"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "sync-gh": cmd_sync_gh, "rebuild": cmd_rebuild,
             "bootstrap": cmd_bootstrap, "verify": cmd_verify,
-            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit, "rbac-apply": cmd_rbac_apply}[a.cmd]()
+            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit, "rbac-apply": cmd_rbac_apply, "retire-secret": cmd_retire_secret}[a.cmd]()
 
 
 if __name__ == "__main__":

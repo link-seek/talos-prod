@@ -193,7 +193,8 @@ def main():
             fatal(f"新建 {k} 失败: {st} {b}")
         wrote += 1
     for k in removed:
-        st, b = api("DELETE", f"/api/v3/secrets/raw/{k}?workspaceId={pid}&environment=prod&secretPath=/", token=tok)
+        st, b = api("DELETE", f"/api/v3/secrets/raw/{k}",
+                    {"workspaceId": pid, "environment": "prod", "secretPath": "/"}, tok)
         if st not in (200, 204):
             fatal(f"删除 {k} 失败: {st} {b}")
         wrote += 1

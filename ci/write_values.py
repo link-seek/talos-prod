@@ -125,7 +125,7 @@ def current(tok, pid):
 
 
 def k8s_ver(verify):
-    if not verify:
+    if not verify or verify == "-":
         return ""
     ns, name = verify.split("/", 1)
     out = sh(["kubectl", "-n", ns, "get", "secret", name,
@@ -206,6 +206,9 @@ def main():
     if mismatch:
         return 1
     verify = os.environ.get("VERIFY_SECRET", "")
+    if verify in ("", "-"):
+        print("verify_secret skipped")
+        verify = ""
     if verify and wrote:
         for _ in range(24):
             if k8s_ver(verify) and k8s_ver(verify) != ver_before:

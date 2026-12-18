@@ -1,13 +1,46 @@
 {
-  "_note": "已迁应用的 soak 起点（G6/验收用）。天数由 ci/acceptance.py 计算；<7 天为 PENDING。",
+  "_note": "已迁应用的 soak 起点。阈值由 soak_hours 控制（2026-12-18 经 owner 同意由 7 天放宽为 12 小时）。",
+  "soak_hours": 12,
   "apps": [
-    {"ns": "opencode-boss-test", "secret": "opencode-boss-test-infisical", "migrated_at": "2026-12-17"},
-    {"ns": "opencode-yingxin", "secret": "opencode-yingxin-env", "migrated_at": "2026-12-17"},
-    {"ns": "opencode-team", "secret": "opencode-team-env", "migrated_at": "2026-12-17"},
-    {"ns": "opencode-xieyucheng", "secret": "opencode-xieyucheng-env", "migrated_at": "2026-12-17"},
-    {"ns": "gateway", "secret": "opencode-tunnel", "migrated_at": "2026-12-17"},
-    {"ns": "gateway", "secret": "go-proxy-redact", "migrated_at": "2026-12-17"},
-    {"ns": "cognee-trial", "secret": "cognee-trial-env", "migrated_at": "2026-12-17"},
-    {"ns": "cognee-trial", "secret": "cognee-broker-env", "migrated_at": "2026-12-17"}
+    {
+      "ns": "opencode-boss-test",
+      "secret": "opencode-boss-test-infisical",
+      "migrated_at": "2026-12-17T21:23:08Z"
+    },
+    {
+      "ns": "opencode-yingxin",
+      "secret": "opencode-yingxin-env",
+      "migrated_at": "2026-12-17T19:40:47Z"
+    },
+    {
+      "ns": "opencode-team",
+      "secret": "opencode-team-env",
+      "migrated_at": "2026-12-17T21:23:08Z"
+    },
+    {
+      "ns": "opencode-xieyucheng",
+      "secret": "opencode-xieyucheng-env",
+      "migrated_at": "2026-12-17T21:23:08Z"
+    },
+    {
+      "ns": "gateway",
+      "secret": "opencode-tunnel",
+      "migrated_at": "2026-12-17T20:02:41Z"
+    },
+    {
+      "ns": "gateway",
+      "secret": "go-proxy-redact",
+      "migrated_at": "2026-12-17T20:22:22Z"
+    },
+    {
+      "ns": "cognee-trial",
+      "secret": "cognee-trial-env",
+      "migrated_at": "2026-12-17T20:18:36Z"
+    },
+    {
+      "ns": "cognee-trial",
+      "secret": "cognee-broker-env",
+      "migrated_at": "2026-12-17T20:20:55Z"
+    }
   ]
 }

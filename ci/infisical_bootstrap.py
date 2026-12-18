@@ -380,6 +380,38 @@ RBAC_NS = ["ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng"
 
 
 
+
+def cmd_grant_ci():
+    email = os.environ.get("INFISICAL_ADMIN_EMAIL", "")
+    pw = os.environ.get("INFISICAL_ADMIN_PASSWORD", "")
+    org = os.environ.get("INFISICAL_ORG_ID", "")
+    iid = os.environ.get("INFISICAL_CI_IDENTITY_ID", "")
+    if not (email and pw and org and iid):
+        fatal("admin 凭据/org/ci identity 缺失")
+    if not port_forward():
+        fatal("API 未就绪")
+    st, body = api("POST", "/api/v3/auth/login", {"email": email, "password": pw})
+    if st != 200:
+        fatal(f"admin login 失败: {st}")
+    tok = body.get("accessToken") or body.get("token") or (body.get("data") or {}).get("token")
+    if not tok:
+        fatal("login 无 token")
+    print("::add-mask::" + tok)
+    st, sel = api("POST", "/api/v3/auth/select-organization", {"organizationId": org}, tok)
+    if st != 200:
+        fatal(f"select-organization 失败: {st} {sel}")
+    otok = sel.get("accessToken") or sel.get("token")
+    if not otok:
+        fatal("未返回 org-scoped token")
+    print("::add-mask::" + otok)
+    st, resp = api("PATCH", f"/api/v1/identities/{iid}", {"role": "admin"}, otok)
+    if st != 200:
+        fatal(f"更新 ci-writer 角色失败: {st} {resp}")
+    st, g = api("GET", f"/api/v1/identities/{iid}", token=otok)
+    role = ((g.get("identity") or {}).get("role") if st == 200 else None)
+    print("ci-writer org role -> admin: ok", "readback_role=", role)
+    return 0
+
 def cmd_retire_secret():
     ns = os.environ.get("RETIRE_NS", "")
     name = os.environ.get("RETIRE_SECRET", "")
@@ -501,11 +533,11 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit", "rbac-apply", "retire-secret"])
+    ap.add_argument("cmd", choices=["plan", "sync-gh", "rebuild", "bootstrap", "verify", "cleanup", "rbac-audit", "rbac-apply", "retire-secret", "grant-ci"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "sync-gh": cmd_sync_gh, "rebuild": cmd_rebuild,
             "bootstrap": cmd_bootstrap, "verify": cmd_verify,
-            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit, "rbac-apply": cmd_rbac_apply, "retire-secret": cmd_retire_secret}[a.cmd]()
+            "cleanup": cmd_cleanup, "rbac-audit": cmd_rbac_audit, "rbac-apply": cmd_rbac_apply, "retire-secret": cmd_retire_secret, "grant-ci": cmd_grant_ci}[a.cmd]()
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ on:
       stage:
         description: "plan | sync-gh | rebuild | bootstrap | verify | all"
         type: choice
-        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, rbac-audit, rbac-apply, retire-secret, all]
+        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, rbac-audit, rbac-apply, retire-secret, grant-ci, all]
         default: plan
         required: true
       confirm:
@@ -153,6 +153,15 @@ jobs:
           RETIRE_NS: ${{ inputs.retire_ns }}
           RETIRE_SECRET: ${{ inputs.retire_secret }}
         run: python3 ci/infisical_bootstrap.py retire-secret
+      - name: grant-ci（ci-writer 组织角色 -> admin）
+        if: inputs.stage == 'grant-ci'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          INFISICAL_ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
+          INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
+          INFISICAL_ORG_ID: ${{ vars.INFISICAL_ORG_ID }}
+          INFISICAL_CI_IDENTITY_ID: ${{ secrets.INFISICAL_CI_IDENTITY_ID }}
+        run: python3 ci/infisical_bootstrap.py grant-ci
       - name: verify
         if: inputs.stage == 'verify' || inputs.stage == 'finish' || inputs.stage == 'all'
         env:

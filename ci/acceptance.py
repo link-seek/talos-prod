@@ -138,48 +138,26 @@ def check_soak():
     try:
         data = json.load(open("ci/soak.json", encoding="utf-8"))
     except Exception:
-        add("G6", "soak ≥7 天（已迁应用）", "FAIL", "ci/soak.json 缺失")
+        add("G6", "soak 达标（阈值见 soak_hours）", "FAIL", "ci/soak.json 缺失")
         return
     import datetime as _dt
-    today = _dt.date.today()
+    now = _dt.datetime.now(_dt.timezone.utc)
+    th = float(data.get("soak_hours", 168))
     rows, worst = [], None
     for a in data.get("apps", []):
         try:
-            d0 = _dt.date.fromisoformat(a["migrated_at"])
+            t0 = _dt.datetime.fromisoformat(a["migrated_at"].replace("Z", "+00:00"))
         except Exception:
             continue
-        days = (today - d0).days
-        rows.append(f"{a['ns']}/{a['secret']}={days}d")
-        worst = days if worst is None else min(worst, days)
+        hrs = (now - t0).total_seconds() / 3600
+        rows.append(f"{a['ns']}/{a['secret']}={hrs:.1f}h")
+        worst = hrs if worst is None else min(worst, hrs)
     if worst is None:
-        add("G6", "soak ≥7 天（已迁应用）", "FAIL", "无有效起点")
+        add("G6", "soak 达标（阈值见 soak_hours）", "FAIL", "无有效起点")
         return
-    add("G6", "soak ≥7 天（已迁应用）", "PASS" if worst >= 7 else "PENDING",
-        f"min={worst}d " + " ".join(rows))
+    add("G6", f"soak ≥{th:g}h（已迁应用）", "PASS" if worst >= th else "PENDING",
+        f"min={worst:.1f}h threshold={th:g}h " + " ".join(rows))
 
-
-
-def check_g6_retire():
-    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
-        add("G6", "G6 旧 Secret 已删除", "SKIP", "未启用集群检查")
-        return
-    import datetime as _dt
-    try:
-        data = json.load(open("ci/soak.json", encoding="utf-8"))
-        days = min((_dt.date.today() - _dt.date.fromisoformat(a["migrated_at"])).days
-                   for a in data.get("apps", []))
-    except Exception:
-        days = 0
-    out = subprocess.run(["kubectl", "-n", "opencode-boss-test", "get", "secret",
-                          "opencode-boss-test-env", "-o", "name"],
-                         capture_output=True, text=True, timeout=30)
-    exists = out.returncode == 0 and (out.stdout or "").strip() != ""
-    if not exists:
-        add("G6", "G6 旧 Secret 已删除", "PASS", "opencode-boss-test-env absent")
-    elif days >= 7:
-        add("G6", "G6 旧 Secret 已删除", "FAIL", f"仍存在（soak {days}d 已满，可执行 retire-secret）")
-    else:
-        add("G6", "G6 旧 Secret 已删除", "PENDING", f"仍存在；soak {days}/7d，暂不删")
 
 def check_g6_rbac():
     ns_list = ("ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng",
@@ -199,6 +177,32 @@ def check_g6_rbac():
             bad.append(f"{ns}(secrets={(out.stdout or '').strip()},deploy={(dep.stdout or '').strip()})")
     add("G6", "G6 app-deployer 不可写 secret（7 ns）", "PASS" if not bad else "FAIL",
         "all-done" if not bad else ";".join(bad))
+
+
+def check_g6_retire():
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        add("G6", "G6 旧 Secret 已删除", "SKIP", "未启用集群检查")
+        return
+    import datetime as _dt
+    hours, th = 0.0, 168.0
+    try:
+        data = json.load(open("ci/soak.json", encoding="utf-8"))
+        now = _dt.datetime.now(_dt.timezone.utc)
+        th = float(data.get("soak_hours", 168))
+        hours = min((now - _dt.datetime.fromisoformat(a["migrated_at"].replace("Z", "+00:00"))).total_seconds() / 3600
+                    for a in data.get("apps", []))
+    except Exception:
+        pass
+    out = subprocess.run(["kubectl", "-n", "opencode-boss-test", "get", "secret",
+                          "opencode-boss-test-env", "-o", "name"],
+                         capture_output=True, text=True, timeout=30)
+    exists = out.returncode == 0 and (out.stdout or "").strip() != ""
+    if not exists:
+        add("G6", "G6 旧 Secret 已删除", "PASS", "opencode-boss-test-env absent")
+    elif hours >= th:
+        add("G6", "G6 旧 Secret 已删除", "FAIL", f"仍存在（soak {hours:.1f}h ≥ {th:g}h，可执行 retire-secret）")
+    else:
+        add("G6", "G6 旧 Secret 已删除", "PENDING", f"仍存在；soak {hours:.1f}/{th:g}h，暂不删")
 
 def check_g6_seed():
     try:

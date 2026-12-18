@@ -7,13 +7,21 @@ on:
       stage:
         description: "plan | sync-gh | rebuild | bootstrap | verify | all"
         type: choice
-        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, rbac-audit, rbac-apply, all]
+        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, rbac-audit, rbac-apply, retire-secret, all]
         default: plan
         required: true
       confirm:
         description: "写操作必须输入 CONFIRM"
         type: string
         default: ""
+      retire_ns:
+        description: "retire-secret 的目标 namespace"
+        type: string
+        default: "opencode-boss-test"
+      retire_secret:
+        description: "retire-secret 的目标 Secret 名"
+        type: string
+        default: "opencode-boss-test-env"
 permissions:
   contents: read
 concurrency:
@@ -138,6 +146,13 @@ jobs:
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
         run: python3 ci/infisical_bootstrap.py rbac-apply
+      - name: retire-secret（删除无引用旧 Secret）
+        if: inputs.stage == 'retire-secret'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          RETIRE_NS: ${{ inputs.retire_ns }}
+          RETIRE_SECRET: ${{ inputs.retire_secret }}
+        run: python3 ci/infisical_bootstrap.py retire-secret
       - name: verify
         if: inputs.stage == 'verify' || inputs.stage == 'finish' || inputs.stage == 'all'
         env:

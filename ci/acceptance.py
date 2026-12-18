@@ -159,6 +159,28 @@ def check_soak():
         f"min={worst:.1f}h threshold={th:g}h " + " ".join(rows))
 
 
+
+def check_a_mode():
+    for wf, label in (("infisical-write-values.yml", "A 模式：最近一次写值流水线成功"),
+                      ("infisical-dr-github.yml", "A 模式：从 GitHub blob 重灌演练成功")):
+        out = subprocess.run(["gh", "run", "list", "-R", REPO, "--workflow", wf,
+                              "--limit", "1", "--json", "databaseId,conclusion,createdAt"],
+                             capture_output=True, text=True, timeout=60)
+        if out.returncode != 0 or not out.stdout.strip():
+            add("A", label, "WARN", "读不到 run 列表")
+            continue
+        try:
+            runs = json.loads(out.stdout)
+        except Exception:
+            add("A", label, "WARN", "解析失败")
+            continue
+        if not runs:
+            add("A", label, "FAIL", "没有任何 run")
+            continue
+        r = runs[0]
+        add("A", label, "PASS" if r.get("conclusion") == "success" else "FAIL",
+            f"run={r.get('databaseId')} conclusion={r.get('conclusion')}")
+
 def check_g6_rbac():
     ns_list = ("ai-ops", "gateway", "omnara", "opencode-team", "opencode-xieyucheng",
                "opencode-yingxin", "poc-demo")
@@ -374,19 +396,7 @@ def check_g2_obs():
 # ---------------- 后续阶段：未实现则 SKIP ----------------
 
 def check_later():
-    for item, reason in [
-        ("G1 ci-writer / operator-reader 可登录", "待集成登录检查"),
-
-        ("G3 operator Ready + CRD 齐全", "待 G3 实施"),
-        ("G3 镜像 digest 与清单一致", "待 G3 实施"),
-
-
-
-
-    ]:
-        add("LATER", item, "SKIP", reason)
-
-
+    return
 
 
 def check_g2_drill():
@@ -509,6 +519,7 @@ def main():
     check_g3_k8s()
     check_g5_erpnext()
     check_g5_more()
+    check_a_mode()
     check_g6_rbac()
     check_g6_retire()
     check_g6_seed()

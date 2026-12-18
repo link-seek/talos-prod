@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-API = "http://127.0.0.1:18080"
+API = "http://127.0.0.1:8080"
 NET = "drillg"
 PG = "swr.cn-north-9.myhuaweicloud.com/link-seek/postgres@sha256:33aaef7032af664d3570377b9f73877a55caca56661da7297516287f238b6354"
 REDIS = "swr.cn-north-9.myhuaweicloud.com/link-seek/redis@sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446"

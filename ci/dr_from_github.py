@@ -61,10 +61,14 @@ def parse_section(text, slug):
 
 
 def wait_ready():
-    for _ in range(60):
+    for _ in range(80):
         if sh(["curl", "-sf", "-m", "3", "-o", "/dev/null", API + "/api/status"]).returncode == 0:
             return
         time.sleep(3)
+    print("== docker ps ==")
+    print(sh(["docker", "ps", "-a", "--format", "{{.Names}} {{.Status}}"]).stdout)
+    print("== infisical logs (tail) ==")
+    print(sh(["docker", "logs", "drillg-inf", "--tail", "80"]).stdout[-4000:])
     fatal("/api/status 未就绪")
 
 

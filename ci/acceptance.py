@@ -102,7 +102,7 @@ def check_g0():
         add("G0", "漂移基线存在且与现状一致", "PASS" if not diff else "FAIL",
             "一致" if not diff else "diff=" + ",".join(sorted(set(diff))[:5]))
 
-    add("G0", "environment secret 由 G1 流水线写入", "PENDING", "G1 前不检查（无权限列 secret）")
+
 
 
 

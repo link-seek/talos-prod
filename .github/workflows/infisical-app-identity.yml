@@ -9,6 +9,10 @@ on:
       project_slug:
         default: "platform-opencode-yingxin"
         required: true
+      ua_secret:
+        description: "目标 UA Secret 名（默认 <ns>-own-ua；同 ns 多应用需不同名）"
+        default: ""
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -52,6 +56,7 @@ jobs:
           KUBECONFIG: /tmp/admin.kubeconfig
           APP_NS: ${{ inputs.app_ns }}
           PROJECT_SLUG: ${{ inputs.project_slug }}
+          UA_SECRET: ${{ inputs.ua_secret }}
           CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
           CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
         run: python3 ci/per_app_identity.py

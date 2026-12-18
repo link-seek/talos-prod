@@ -112,7 +112,7 @@ def main():
                   {"roles": [{"role": "viewer"}]}, tok)
     if st not in (200, 201) and "already" not in json.dumps(mem).lower():
         fatal(f"加入 project 失败: {st} {mem}")
-    secret = f"{NS}-own-ua"
+    secret = os.environ.get("UA_SECRET") or f"{NS}-own-ua"
     y = sh(["kubectl", "-n", NS, "create", "secret", "generic", secret,
             f"--from-literal=clientId={cid}", f"--from-literal=clientSecret={csec}",
             "--dry-run=client", "-o", "yaml"])

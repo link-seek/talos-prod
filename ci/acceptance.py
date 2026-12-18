@@ -230,6 +230,26 @@ def check_g5_more():
         add("G5", f"G5 {ns}/{sec} 接管+key 数", "PASS" if n == want and ann else "FAIL",
             f"keys={n} want={want} operator={'yes' if ann else 'no'}")
 
+
+def check_g5_identity():
+    if os.environ.get("CHECK_K8S") != "1" or not os.environ.get("KUBECONFIG"):
+        add("G5", "G5 所有 Auth 使用 per-app own-ua", "SKIP", "未启用集群检查")
+        return
+    out = subprocess.run(["kubectl", "get", "infisicalauth", "-A", "-o", "json"],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        add("G5", "G5 所有 Auth 使用 per-app own-ua", "WARN", "读不到 InfisicalAuth")
+        return
+    bad, total = [], 0
+    for it in json.loads(out.stdout).get("items", []):
+        total += 1
+        u = ((it.get("spec") or {}).get("universal") or {})
+        ref = ((u.get("clientIdRef") or {}).get("name") or "")
+        if not ref.endswith("-own-ua"):
+            bad.append(f"{it['metadata']['namespace']}/{it['metadata']['name']}={ref}")
+    add("G5", "G5 所有 Auth 使用 per-app own-ua", "PASS" if total and not bad else "FAIL",
+        f"auths={total} non-per-app=" + (",".join(bad[:4]) or "none"))
+
 def check_g5_k8s():
     items = ("G5 yingxin CR Ready", "G5 yingxin Secret key 数=12",
              "G5 yingxin Deployment 已加 auto-reload")
@@ -499,6 +519,7 @@ def main():
     check_g6_retire()
     check_g6_seed()
     check_soak()
+    check_g5_identity()
     check_g5_k8s()
     check_g4_k8s()
     check_g4_roll()

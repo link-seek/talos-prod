@@ -116,7 +116,7 @@ def main():
         "-e", "TELEMETRY_ENABLED=false",
         "-e", "ALLOW_INTERNAL_IP_CONNECTIONS=true", INF])
     wait_ready()
-    email, pw = "drill@local", "DrillPass-12345"
+    email, pw = "drill@example.com", "DrillPass-12345"
     st, boot = api("POST", "/api/v1/admin/bootstrap",
                    {"email": email, "password": pw, "organization": "drill"})
     if st != 200:

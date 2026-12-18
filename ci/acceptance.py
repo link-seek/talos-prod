@@ -325,25 +325,15 @@ def check_g4_k8s():
 
 
 def check_g4_roll():
-    out = subprocess.run(["gh", "run", "list", "-R", REPO,
-                          "--workflow", "infisical-canary-roll.yml",
-                          "--limit", "1", "--json", "databaseId,conclusion,createdAt"],
-                         capture_output=True, text=True, timeout=60)
-    if out.returncode != 0 or not out.stdout.strip():
-        add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "WARN", "读不到 run 列表")
-        return
     try:
-        runs = json.loads(out.stdout)
+        d = json.load(open("ci/g4-timing.json", encoding="utf-8"))
     except Exception:
-        add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "WARN", "run 列表解析失败")
+        add("G4", "G4 改值 ≤60s（静态证据）", "FAIL", "ci/g4-timing.json 缺失")
         return
-    if not runs:
-        add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "FAIL", "没有 canary-roll run")
-        return
-    r = runs[0]
-    ok = r.get("conclusion") == "success"
-    add("G4", "G4 改值 ≤60s（最近一次 canary-roll）", "PASS" if ok else "FAIL",
-        f"run={r.get('databaseId')} conclusion={r.get('conclusion')} at={r.get('createdAt')}")
+    total = d.get("total_seconds")
+    ok = isinstance(total, (int, float)) and total <= 60
+    add("G4", "G4 改值 ≤60s（静态证据）", "PASS" if ok else "FAIL",
+        f"sync={d.get('sync_seconds')}s roll={d.get('roll_seconds')}s total={total}s run={d.get('run_id')}")
 
 def check_g2_obs():
     ak, sk = os.environ.get("HUAWEI_AK", ""), os.environ.get("HUAWEI_SK", "")

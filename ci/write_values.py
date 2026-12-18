@@ -21,7 +21,7 @@ import urllib.request
 
 API = "http://127.0.0.1:18080"
 ALLOWED = {
-    "platform", "platform-opencode-yingxin", "platform-opencode-team",
+    "platform-hhti", "platform-opencode-yingxin", "platform-opencode-team",
     "platform-opencode-xieyucheng", "platform-opencode-tunnel",
     "platform-opencode-boss-test", "platform-go-proxy", "platform-cognee",
     "platform-cognee-broker",

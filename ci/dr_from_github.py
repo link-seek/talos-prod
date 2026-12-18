@@ -62,7 +62,7 @@ def parse_section(text, slug):
 
 def wait_ready():
     for _ in range(80):
-        if sh(["curl", "-sf", "-m", "3", "-o", "/dev/null", API + "/api/status"]).returncode == 0:
+        if sh(["curl", "-sf", "--noproxy", "*", "-m", "3", "-o", "/dev/null", API + "/api/status"]).returncode == 0:
             return
         time.sleep(3)
     print("== docker ps ==")

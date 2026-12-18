@@ -101,7 +101,9 @@ def main():
         "-e", "AUTH_SECRET=" + os.environ["AUTH"],
         "-e", "DB_CONNECTION_URI=" + uri1,
         "-e", "REDIS_URL=" + uri2,
+        "-e", "HOST=0.0.0.0",
         "-e", "SITE_URL=http://localhost:8080",
+        "-e", "TELEMETRY_ENABLED=false",
         "-e", "ALLOW_INTERNAL_IP_CONNECTIONS=true", INF])
     wait_ready()
     email, pw = "drill@local", "DrillPass-12345"

@@ -17,9 +17,9 @@ on:
         type: string
         default: ""
       verify_secret:
-        description: "写后校验的 k8s Secret（namespace/name，可空）"
+        description: "写后校验的 k8s Secret（namespace/name；留空或 - 表示跳过）"
         type: string
-        default: "opencode-boss-test/opencode-boss-test-infisical"
+        default: ""
       confirm:
         description: "非 dry-run 时必须输入 CONFIRM"
         type: string

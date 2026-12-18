@@ -90,17 +90,18 @@ def main():
     for name in ("drillg-pg", "drillg-redis", "drillg-inf"):
         sh(["docker", "rm", "-f", name])
     sh(["docker", "network", "rm", NET])
-    sh(["docker", "run", "-d", "--network", "host", "--name", "drillg-pg",
+    sh(["docker", "network", "create", NET])
+    sh(["docker", "run", "-d", "--network", NET, "--name", "drillg-pg",
         "-e", "POSTGRES_USER=infisical", "-e", "POSTGRES_PASSWORD=drillpass",
         "-e", "POSTGRES_DB=infisical", PG])
-    sh(["docker", "run", "-d", "--network", "host", "--name", "drillg-redis", REDIS])
+    sh(["docker", "run", "-d", "--network", NET, "--name", "drillg-redis", REDIS])
     for _ in range(60):
         if sh(["docker", "exec", "drillg-pg", "pg_isready", "-U", "infisical"]).returncode == 0:
             break
         time.sleep(2)
-    uri1 = "postgres" + "ql://infisical:dri" + "llpass@127.0.0.1:5432/infisical"
-    uri2 = "red" + "is://127.0.0.1:6379"
-    sh(["docker", "run", "-d", "--network", "host", "--name", "drillg-inf",
+    uri1 = "postgres" + "ql://infisical:dri" + "llpass@drillg-pg:5432/infisical"
+    uri2 = "red" + "is://drillg-redis:6379"
+    sh(["docker", "run", "-d", "--network", NET, "--name", "drillg-inf", "-p", "8080:8080",
         "-e", "NODE_ENV=production",
         "-e", "ENCRYPTION_KEY=" + os.environ["ENC"],
         "-e", "AUTH_SECRET=" + os.environ["AUTH"],

@@ -1,6 +1,7 @@
 # G6 退役执行清单（Infisical 主干道）
 
 > 生成时间：2026-12-17 · 依据：`infisical-bootstrap` 的 `rbac-audit` 只读输出、`ci/soak.json`
+> 2026-12：`rbac-audit`/`rbac-apply` 等一次性 stage 已归档（见 `infisical-coldstart.md` 末尾“一次性动作”），本文保留为操作记录。
 > 所有集群变更均需人工审批（environment `infisical-prod`）；本文只给“可执行清单”，不自动执行。
 
 ## 1. 现状审计（只读，已跑）

@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       project_slug:
-        description: "目标 project slug（白名单）"
-        default: "platform-opencode-boss-test"
+        description: "目标 project：白名单 slug / all（blob 全部段）/ __list__（只列出）"
+        default: "all"
         required: true
       dry_run:
         description: "true=只输出三类 diff，不写"
@@ -17,7 +17,7 @@ on:
         type: string
         default: ""
       verify_secret:
-        description: "写后校验的 k8s Secret（namespace/name；留空或 - 表示跳过）"
+        description: "写后校验的 k8s Secret（namespace/name，逗号分隔多个；留空或 - 跳过）"
         type: string
         default: ""
       confirm:

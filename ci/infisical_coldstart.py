@@ -465,6 +465,8 @@ def _login_ci():
 def cmd_capture():
     """反向：Infisical 现值 → GitHub environment secret INFISICAL_WRITE_BATCH（只打印计数）。"""
     dry = os.environ.get("DRY_RUN", "false") == "true"
+    if not port_forward():
+        fatal("API 未就绪")
     token = _login_ci()
     sections, total = [], 0
     for w in sorted(_workspaces(token), key=lambda x: x.get("slug", "")):

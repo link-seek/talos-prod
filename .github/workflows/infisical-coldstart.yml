@@ -1,31 +1,23 @@
-name: infisical-bootstrap
-# G1 根材料与身份流水线。
-# stage=plan 只读，不需要审批；其他 stage 走 environment infisical-prod 审批 + confirm=CONFIRM。
+name: infisical-coldstart
+# 唯一冷启动入口：根材料播种 → 初始化 → project/身份 → 从 GitHub blob 还原 → 只读校验。
+# plan 只读（不需审批）；其余 stage 走 environment infisical-prod 审批 + confirm=CONFIRM。
 on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "plan | sync-gh | rebuild | bootstrap | verify | all"
+        description: "plan | seed-root | bootstrap | projects | capture | restore | verify | all"
         type: choice
-        options: [plan, sync-gh, rebuild, bootstrap, finish, verify, cleanup, rbac-audit, rbac-apply, retire-secret, grant-ci, all]
+        options: [plan, seed-root, bootstrap, projects, capture, restore, verify, all]
         default: plan
         required: true
       confirm:
         description: "写操作必须输入 CONFIRM"
         type: string
         default: ""
-      retire_ns:
-        description: "retire-secret 的目标 namespace"
-        type: string
-        default: "opencode-boss-test"
-      retire_secret:
-        description: "retire-secret 的目标 Secret 名"
-        type: string
-        default: "opencode-boss-test-env"
 permissions:
   contents: read
 concurrency:
-  group: infisical-bootstrap
+  group: infisical-coldstart
   cancel-in-progress: false
 env:
   NS: infisical
@@ -48,7 +40,7 @@ jobs:
             https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-infplan-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          sudo tailscale up --authkey="$KEY" --hostname="ci-coldplan-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
       - name: kubeconfig
         env:
           TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
@@ -65,11 +57,12 @@ jobs:
       - name: plan（只读）
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-        run: python3 ci/infisical_bootstrap.py plan
+        run: python3 ci/infisical_coldstart.py plan
+
   apply:
     if: inputs.stage != 'plan'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: infisical-prod
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +84,7 @@ jobs:
             https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-infapp-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          sudo tailscale up --authkey="$KEY" --hostname="ci-coldstart-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
       - name: kubeconfig
         env:
           TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
@@ -105,67 +98,51 @@ jobs:
           talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
           sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig
           chmod 600 /tmp/admin.kubeconfig
-      - name: sync-gh（根材料入 GitHub environment）
-        if: inputs.stage == 'sync-gh' || inputs.stage == 'all'
+      - name: seed-root（GitHub 根材料 → k8s infisical-env）
+        if: inputs.stage == 'seed-root' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          INFISICAL_ENCRYPTION_KEY: ${{ secrets.INFISICAL_ENCRYPTION_KEY }}
+          INFISICAL_AUTH_SECRET: ${{ secrets.INFISICAL_AUTH_SECRET }}
+          INFISICAL_PG_PASSWORD: ${{ secrets.INFISICAL_PG_PASSWORD }}
+        run: python3 ci/infisical_coldstart.py seed-root
+      - name: bootstrap（初始化 + ci-writer/operator-reader + 回写环境 secret）
+        if: inputs.stage == 'bootstrap' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
           AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
-        run: python3 ci/infisical_bootstrap.py sync-gh
-      - name: rebuild（先 dump 校验，再重建空库）
-        if: inputs.stage == 'rebuild' || inputs.stage == 'all'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-        run: python3 ci/infisical_bootstrap.py rebuild
-      - name: 保存 dump
-        if: inputs.stage == 'rebuild' || inputs.stage == 'all'
-        uses: actions/upload-artifact@v4
-        with:
-          name: infisical-dump-${{ github.run_id }}
-          path: /tmp/infisical-dump.keep
-          if-no-files-found: error
-      - name: bootstrap（bootstrap + 建身份 + 回写环境 secret）
-        if: inputs.stage == 'bootstrap' || inputs.stage == 'finish' || inputs.stage == 'all'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-          AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
-          INFISICAL_ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
-          INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
-        run: python3 ci/infisical_bootstrap.py bootstrap
-      - name: cleanup（删 Kyverno 例外对象）
-        if: inputs.stage == 'cleanup'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-        run: python3 ci/infisical_bootstrap.py cleanup
-      - name: rbac-audit
-        if: inputs.stage == 'rbac-audit'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-        run: python3 ci/infisical_bootstrap.py rbac-audit
-      - name: rbac-apply（替换 edit 绑定，去掉 secrets）
-        if: inputs.stage == 'rbac-apply'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-        run: python3 ci/infisical_bootstrap.py rbac-apply
-      - name: retire-secret（删除无引用旧 Secret）
-        if: inputs.stage == 'retire-secret'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-          RETIRE_NS: ${{ inputs.retire_ns }}
-          RETIRE_SECRET: ${{ inputs.retire_secret }}
-        run: python3 ci/infisical_bootstrap.py retire-secret
-      - name: grant-ci（ci-writer 组织角色 -> admin）
-        if: inputs.stage == 'grant-ci'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
           INFISICAL_ADMIN_EMAIL: ${{ vars.INFISICAL_ADMIN_EMAIL }}
           INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
           INFISICAL_ORG_ID: ${{ vars.INFISICAL_ORG_ID }}
-          INFISICAL_CI_IDENTITY_ID: ${{ secrets.INFISICAL_CI_IDENTITY_ID }}
-        run: python3 ci/infisical_bootstrap.py grant-ci
-      - name: verify
-        if: inputs.stage == 'verify' || inputs.stage == 'finish' || inputs.stage == 'all'
+        run: python3 ci/infisical_coldstart.py bootstrap
+      - name: projects（按集群 CR 补齐 project + per-app 身份凭据）
+        if: inputs.stage == 'projects' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-          INFISICAL_CI_CLIENT_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
-          INFISICAL_CI_CLIENT_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-        run: python3 ci/infisical_bootstrap.py verify
+          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/infisical_coldstart.py projects
+      - name: capture（Infisical 现值 → environment secret blob）
+        # 不并入 all：restore 失败时 capture 会把 blob 缩水成“只写成功的部分”
+        if: inputs.stage == 'capture'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
+          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/infisical_coldstart.py capture
+      - name: restore（GitHub blob → Infisical，PROJECT_SLUG=all）
+        if: inputs.stage == 'restore' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          BATCH: ${{ secrets.INFISICAL_WRITE_BATCH }}
+          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/infisical_coldstart.py restore
+      - name: verify（只读）
+        if: inputs.stage == 'verify' || inputs.stage == 'all'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/infisical_coldstart.py verify

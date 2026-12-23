@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "plan | seed-root | bootstrap | projects | restore | verify | all"
+        description: "plan | seed-root | bootstrap | projects | capture | restore | verify | all"
         type: choice
-        options: [plan, seed-root, bootstrap, projects, restore, verify, all]
+        options: [plan, seed-root, bootstrap, projects, capture, restore, verify, all]
         default: plan
         required: true
       confirm:
@@ -122,6 +122,15 @@ jobs:
           CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
           CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
         run: python3 ci/infisical_coldstart.py projects
+      - name: capture（Infisical 现值 → environment secret blob）
+        # 不并入 all：restore 失败时 capture 会把 blob 缩水成“只写成功的部分”
+        if: inputs.stage == 'capture'
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+          AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
+          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
+          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
+        run: python3 ci/infisical_coldstart.py capture
       - name: restore（GitHub blob → Infisical，PROJECT_SLUG=all）
         if: inputs.stage == 'restore' || inputs.stage == 'all'
         env:

@@ -29,6 +29,7 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "link-seek/talos-prod")
 ENVNAME = os.environ.get("ENVNAME", "infisical-prod")
 API = "http://127.0.0.1:18080"
 CRED_FILE = "/tmp/ci-writer.json"
+SLUG_PREFIX = os.environ.get("SLUG_PREFIX", "platform")
 TRUSTED = [{"ipAddress": "0.0.0.0/0"}, {"ipAddress": "::/0"}]
 
 
@@ -461,6 +462,47 @@ def _login_ci():
 
 # ---------------------------------------------------------------- restore
 
+def cmd_capture():
+    """反向：Infisical 现值 → GitHub environment secret INFISICAL_WRITE_BATCH（只打印计数）。"""
+    dry = os.environ.get("DRY_RUN", "false") == "true"
+    token = _login_ci()
+    sections, total = [], 0
+    for w in sorted(_workspaces(token), key=lambda x: x.get("slug", "")):
+        slug = w.get("slug") or ""
+        if not slug.startswith(SLUG_PREFIX):
+            continue
+        pid = w.get("id") or w.get("_id")
+        st, r = api("GET", f"/api/v3/secrets/raw?workspaceId={pid}&environment=prod&secretPath=/",
+                    token=token)
+        if st != 200:
+            fatal(f"读 {slug} 失败: {st}")
+        kv = {x["secretKey"]: x.get("secretValue", "") for x in (r.get("secrets") or [])
+              if x.get("secretKey")}
+        if not kv:
+            print(f"[{slug}] 空（跳过）")
+            continue
+        sections.append("\n".join([f"[{slug}]"] + [f"{k}={v}" for k, v in sorted(kv.items())]))
+        total += len(kv)
+        print(f"[{slug}] keys={len(kv)}")
+    if not sections:
+        fatal("没有可导出的 project（slug 前缀 " + SLUG_PREFIX + "）")
+    if dry:
+        print(f"DRY_RUN: sections={len(sections)} keys={total}（未写 GitHub）")
+        return 0
+    blob = "\n".join(sections) + "\n"
+    tok = os.environ.get("AGENT_GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
+    if not tok:
+        fatal("缺少可写 environment secret 的 GitHub token")
+    r = subprocess.run(["gh", "secret", "set", "INFISICAL_WRITE_BATCH", "--repo", REPO,
+                        "--env", ENVNAME, "--body", "-"],
+                       input=blob, capture_output=True, text=True,
+                       env={**os.environ, "GH_TOKEN": tok})
+    if r.returncode != 0:
+        fatal("gh secret set INFISICAL_WRITE_BATCH 失败: " + (r.stderr or "")[:200])
+    print(f"CAPTURE_OK sections={len(sections)} keys={total} -> {ENVNAME}/INFISICAL_WRITE_BATCH")
+    return 0
+
+
 def cmd_restore():
     env = dict(os.environ)
     if not env.get("CI_ID") and os.path.exists(CRED_FILE):
@@ -519,10 +561,11 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "seed-root", "bootstrap", "projects", "restore", "verify"])
+    ap.add_argument("cmd", choices=["plan", "seed-root", "bootstrap", "projects", "capture", "restore", "verify"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "seed-root": cmd_seed_root, "bootstrap": cmd_bootstrap,
-            "projects": cmd_projects, "restore": cmd_restore, "verify": cmd_verify}[a.cmd]()
+            "projects": cmd_projects, "capture": cmd_capture, "restore": cmd_restore,
+            "verify": cmd_verify}[a.cmd]()
 
 
 if __name__ == "__main__":

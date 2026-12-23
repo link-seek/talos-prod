@@ -36,6 +36,7 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 | `seed-root` | GitHub 根材料 → k8s `infisical-env`；已存在且一致则 no-op，不一致直接 FAIL | 是 |
 | `bootstrap` | `/api/v1/admin/bootstrap` + `ci-writer`/`operator-reader` 身份 + ci-writer 组织 admin + 回写 `INFISICAL_CI_*`/`INFISICAL_OPERATOR_*` | 是 |
 | `projects` | 读集群里 `InfisicalStaticSecret` / `InfisicalAuth` CR，按 `projectSlug` 补齐 project，补 per-app 身份并在同 namespace 落 `<ns>-own-ua` Secret | 是 |
+| `capture` | 反向：Infisical 现值 → environment secret `INFISICAL_WRITE_BATCH`（slug 前缀 `platform`，只打印计数；**不并入 `all`**） | 是 |
 | `restore` | `write_values.py --PROJECT_SLUG=all`：blob 全段 → Infisical（永不删除） | 是 |
 | `verify` | root token 不在 k8s Secret、ci-writer 可登录、每 project key 计数 | 是 |
 
@@ -44,6 +45,7 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 - `seed-root` 永不覆盖已存在的根材料：两边不一致必须人工判断（用错 `ENCRYPTION_KEY` 会让全库不可解）
 - `restore` 只 add/change，不 delete：blob 里没有的 key 会留在库里（需要清理由手动 write-values + `allow_delete=CONFIRM`）
 - 同一 run 里 `bootstrap` 生成的凭据通过 `/tmp/ci-writer.json` 传给 `projects`/`restore`（GitHub secret 在同一 run 内读不到新值）
+- `capture` 只在“运行时是准的、blob 落后了”（首次灌存量、手工改过 Infisical）时用；单独跑，不要和 `restore` 串在 `all` 里
 
 ## 一次性动作（不再有 stage，用命令留痕）
 

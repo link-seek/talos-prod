@@ -619,6 +619,8 @@ def cmd_verify():
     if out.returncode == 0:
         found = []
         for s in json.loads(out.stdout).get("items", []):
+            if s["metadata"]["name"] == "infisical-token-reviewer":
+                continue  # 故意存在的 SA token（Infisical 调 TokenReview 用），不是 root token
             data = s.get("data") or {}
             if any(k in data for k in ("token", "infisical_token")) and "infisical" in s["metadata"]["namespace"]:
                 found.append(f"{s['metadata']['namespace']}/{s['metadata']['name']}")

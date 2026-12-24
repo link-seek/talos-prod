@@ -72,6 +72,6 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
   - `github-ci-talos-prod`：bound subject `repo:link-seek@307812677/talos-prod@1476143439:environment:infisical-prod`，本仓 `write-values` / `coldstart` 用
   - `github-ci-infisical`：bound subject `repo:link-seek@307812677/infisical@1509543216:environment:infisical-prod`，新仓 `iac.yml` 用
   - audience `https://github.com/link-seek`；`identityId` 存 GitHub environment variable `INFISICAL_OIDC_IDENTITY_ID`（非 secret）；workflow 加 `permissions: id-token: write`，每个调 Infisical 的 step 现取 GitHub OIDC JWT 放 `INFISICAL_AUTH_JWT`（分钟级过期）
-- **bootstrap 例外**：`coldstart bootstrap` 用实例管理员 `INFISICAL_ADMIN_PASSWORD`（break-glass env secret）调 bootstrap API，创建/更新上面两个 OIDC 身份和 variable；跑完不再需要管理员凭据。全新实例唯一长期根就是这把管理员密码
+- **bootstrap 例外**：`coldstart bootstrap` 用实例管理员 `INFISICAL_ADMIN_PASSWORD`（break-glass env secret）调 bootstrap API，创建/更新上面两个 OIDC 身份和 variable，并把两个身份加为 8 个 project 的 admin 成员（admin token 不在项目内时 API 403，退回幂等 SQL 写 `memberships`/`membership_roles`——仅此一步、仅 bootstrap）；跑完不再需要管理员凭据。全新实例唯一长期根就是这把管理员密码
 - 本仓冷启动其余职责：根材料、admin bootstrap、project 存在性、值还原、只读校验、capture
 - 全新实例冷启动顺序：`coldstart seed-root → bootstrap → projects → restore` → `link-seek/infisical` 跑 `iac apply` → Flux 合 CR（或已合）；`bootstrap` 起 CI 认证走 OIDC，不再有 `INFISICAL_CI_*` / `ci-writer`

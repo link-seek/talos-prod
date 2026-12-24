@@ -225,6 +225,27 @@ def cmd_seed_root():
 
 # ---------------------------------------------------------------- bootstrap
 
+
+def ensure_memberships(tok, org, ids, slugs):
+    """确保给定 identity ids 是 slugs 对应项目的 admin 成员。
+    （org role=admin 的 machine identity 不会自动出现在 /workspace 列表里，必须显式成员）"""
+    works = {w.get("slug"): w for w in _workspaces(tok)}
+    added = 0
+    for slug in slugs:
+        w = works.get(slug)
+        if not w:
+            continue
+        pid = w.get("id") or w.get("_id")
+        for iid in ids:
+            st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
+                          {"roles": [{"role": "admin"}]}, tok)
+            if st in (200, 201):
+                added += 1
+            elif "already" not in json.dumps(mem).lower():
+                fatal(f"membership {slug}/{iid} 失败: {st} {mem}")
+    return added
+
+
 def gh_variable(name, value, repo):
     tok = os.environ.get("AGENT_GITHUB_TOKEN", "")
     if not tok:
@@ -401,6 +422,9 @@ def cmd_bootstrap():
         ids[name] = iid
         gh_variable("INFISICAL_OIDC_IDENTITY_ID", iid, repo)
         print(f"gh variable INFISICAL_OIDC_IDENTITY_ID -> {repo} (env {ENVNAME})")
+    # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
+    n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
+    print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
     talos_iid = ids["github-ci-talos-prod"]
     with open(OIDC_ID_FILE, "w") as f:
         f.write(talos_iid)
@@ -438,6 +462,18 @@ def cmd_projects():
         if got != slug:
             fatal(f"新 project slug 不是预期的 {slug}（实际 {got}）；需人工建 project 并确保 slug 与 blob 段一致")
         print(f"project {slug}: created")
+    # OIDC CI 身份补 project admin 成员（org admin 不会自动出现在 /workspace 列表）
+    org = ""
+    for w in _workspaces(token):
+        org = w.get("orgId") or ""
+        if org:
+            break
+    if org:
+        ident = _identities(token, org)
+        ids = [ident[name]["id"] for name, _, _ in OIDC_IDENTITIES if name in ident]
+        if ids:
+            n = ensure_memberships(token, org, ids, sorted(ALLOWED))
+            print(f"memberships ensured: {n} (identities={len(ids)}, projects={len(ALLOWED)})")
     print(f"PROJECTS_OK created={len(missing)}")
     return 0
 

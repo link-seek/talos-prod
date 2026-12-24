@@ -34,17 +34,17 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 |---|---|---|
 | `plan` | Secret 存在性、key 名、DB 计数、API 状态 → READY/BLOCKED | 否 |
 | `seed-root` | GitHub 根材料 → k8s `infisical-env`；已存在且一致则 no-op，不一致直接 FAIL | 是 |
-| `bootstrap` | `/api/v1/admin/bootstrap` + 建 `ci-writer` 身份（org admin）+ 回写 `INFISICAL_CI_*` | 是 |
+| `bootstrap` | `/api/v1/admin/bootstrap` + 建两个 **GitHub OIDC CI 身份**（`github-ci-infisical` / `github-ci-talos-prod`，org admin，绑各仓 `environment:infisical-prod` 的 sub）+ 写 GitHub variable `INFISICAL_OIDC_IDENTITY_ID`（并清理遗留 `ci-writer`） | 是 |
 | `projects` | 只补缺 project（`write_values.ALLOWED` 8 个 slug）；**reader 身份 / 权限 / K8s Auth 不在本流水线** | 是 |
 | `capture` | 反向：Infisical 现值 → environment secret `INFISICAL_WRITE_BATCH`（按 `write_values.ALLOWED` 每个 slug 出一段，0 key 也出空段；只打印计数；**不并入 `all`**） | 是 |
 | `restore` | `write_values.py --PROJECT_SLUG=all`：blob 全段 → Infisical（永不删除） | 是 |
-| `verify` | root token 不在 k8s Secret、ci-writer 可登录、每 project key 计数 | 是 |
+| `verify` | root token 不在 k8s Secret、OIDC CI 身份可登录、每 project key 计数 | 是 |
 
 ## 关键约束
 
 - `seed-root` 永不覆盖已存在的根材料：两边不一致必须人工判断（用错 `ENCRYPTION_KEY` 会让全库不可解）
 - `restore` 只 add/change，不 delete：若库里存在 blob 没有的 key，`restore` 会直接 FAIL（`allow_delete` 为空）；需要人工确认后用 `write-values` + `allow_delete=CONFIRM` 清理
-- 同一 run 里 `bootstrap` 生成的凭据通过 `/tmp/ci-writer.json` 传给 `projects`/`restore`（GitHub secret 在同一 run 内读不到新值）
+- 同一 run 里 `bootstrap` 新建的 `identityId` 通过 `/tmp/oidc-identity-id` 传给 `projects`/`restore`/`verify`（GitHub variable 在同一 run 内读不到新值）
 - `capture` 只在“运行时是准的、blob 落后了”（首次灌存量、手工改过 Infisical）时用；单独跑，不要和 `restore` 串在 `all` 里
 
 ## 一次性动作（不再有 stage，用命令留痕）
@@ -65,9 +65,13 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 - key 名规则：`^[A-Za-z_][A-Za-z0-9_-]*$`（ASCII，字母/下划线开头）
 - 改 `ALLOWED` 白名单时必须同步：capture 输出的段 = `ALLOWED`，blob 段 = `ALLOWED`
 
-## 身份与认证（在 `link-seek/infisical` 仓）
+## 身份与认证
 
-- 机器身份、项目级角色、Kubernetes Auth 全部是 **`link-seek/infisical` 的 Terraform 声明**（project-scoped identity `infisical-reader-<key>` + `InfisicalAuth` 走 `method: kubernetes`）
-- 该仓 `iac.yml` apply 后会把 `identityId` 写进各 ns 的 `infisical-identity-<key>` Secret；消费方 CR 的 `identityIdRef`/`serviceAccountRef` 引用它
-- 本仓冷启动只负责：根材料、admin + ci-writer、project 存在性、值还原、只读校验
-- 全新实例的冷启动顺序：`seed-root → bootstrap → projects → restore` → 在 `link-seek/infisical` 跑 `iac apply` → 合 CR（或已合）
+- **消费者身份**（8 个 reader）在 `link-seek/infisical` 的 Terraform 声明：project-scoped identity `infisical-reader-<key>` + **Kubernetes Auth**；该仓 `iac.yml` apply 后把 `identityId` 写进各 ns `infisical-identity-<key>` Secret，消费方 CR 的 `identityIdRef`/`serviceAccountRef` 引用它
+- **CI 身份**（访问 Infisical API）：**GitHub OIDC**，无 long-lived clientSecret
+  - `github-ci-talos-prod`：bound subject `repo:link-seek@307812677/talos-prod@1476143439:environment:infisical-prod`，本仓 `write-values` / `coldstart` 用
+  - `github-ci-infisical`：bound subject `repo:link-seek@307812677/infisical@1509543216:environment:infisical-prod`，新仓 `iac.yml` 用
+  - audience `https://github.com/link-seek`；`identityId` 存 GitHub environment variable `INFISICAL_OIDC_IDENTITY_ID`（非 secret）；workflow 加 `permissions: id-token: write`，每个调 Infisical 的 step 现取 GitHub OIDC JWT 放 `INFISICAL_AUTH_JWT`（分钟级过期）
+- **bootstrap 例外**：`coldstart bootstrap` 用实例管理员 `INFISICAL_ADMIN_PASSWORD`（break-glass env secret）调 bootstrap API，创建/更新上面两个 OIDC 身份和 variable；跑完不再需要管理员凭据。全新实例唯一长期根就是这把管理员密码
+- 本仓冷启动其余职责：根材料、admin bootstrap、project 存在性、值还原、只读校验、capture
+- 全新实例冷启动顺序：`coldstart seed-root → bootstrap → projects → restore` → `link-seek/infisical` 跑 `iac apply` → Flux 合 CR（或已合）；`bootstrap` 起 CI 认证走 OIDC，不再有 `INFISICAL_CI_*` / `ci-writer`

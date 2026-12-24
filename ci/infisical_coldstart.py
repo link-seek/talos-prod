@@ -6,7 +6,7 @@
   seed-root   GitHub environment 根材料（ENCRYPTION_KEY/AUTH_SECRET/PG_PASSWORD）→ k8s infisical-env
               已存在则只比对不覆盖；不一致直接 FAIL（绝不用 GitHub 覆盖运行中的库）
   bootstrap   首次 bootstrap + 建两个 GitHub OIDC 身份（org admin，bootstrap 例外）+ 写 GitHub variable
-  projects    只补缺 project（ALLOWED 白名单）；reader 身份/权限/K8s Auth 由 link-seek/infisical Terraform 声明
+              （project / reader / 成员 / K8s Auth 全由 link-seek/infisical Terraform 声明）
   restore     用 write_values.py（PROJECT_SLUG=all）把 GitHub blob 灌回 Infisical（OIDC 认证）
   verify      只读：root token 不在 k8s Secret、身份可登录、每 project key 计数
 
@@ -262,6 +262,9 @@ def ensure_memberships(tok, org, ids, slugs):
     （org role=admin 的 machine identity 不会自动出现在 /workspace 列表里；列表按 membership 过滤，
       admin token 自己不在这些 project 内时 API 403，退回幂等 SQL 写 memberships。）"""
     works = {w.get("slug"): w for w in _workspaces(tok)}
+    if not works:
+        print("membership: no projects yet（fresh instance；project/成员由 Terraform 创建）")
+        return 0
     added = 0
     issues = []
     for slug in slugs:
@@ -489,43 +492,6 @@ def cmd_bootstrap():
 
 # ---------------------------------------------------------------- projects
 
-def cmd_projects():
-    """只补缺 project；reader 身份 / 权限 / 认证方式由 link-seek/infisical Terraform 声明。"""
-    if not port_forward():
-        fatal("API 未就绪")
-    token = _login_ci()
-    works = {w.get("slug"): w for w in _workspaces(token)}
-    missing = sorted(ALLOWED - set(works))
-    if not missing:
-        print(f"projects: 全部存在（{len(ALLOWED)}）")
-        return 0
-    for slug in missing:
-        st, p = api("POST", "/api/v1/projects",
-                    {"projectName": slug, "type": "secret-manager"}, token)
-        if st not in (200, 201):
-            fatal(f"建 project {slug} 失败: {st} {p}")
-        proj = p.get("project") or {}
-        got = proj.get("slug") or ""
-        if got != slug:
-            fatal(f"新 project slug 不是预期的 {slug}（实际 {got}）；需人工建 project 并确保 slug 与 blob 段一致")
-        print(f"project {slug}: created")
-    # OIDC CI 身份补 project admin 成员（org admin 不会自动出现在 /workspace 列表）
-    org = os.environ.get("INFISICAL_ORG_ID", "")
-    if not org:
-        for w in _workspaces(token):
-            org = w.get("orgId") or ""
-            if org:
-                break
-    if org:
-        ident = _identities(token, org)
-        ids = [ident[name]["id"] for name, _, _ in OIDC_IDENTITIES if name in ident]
-        if ids:
-            n = ensure_memberships(token, org, ids, sorted(ALLOWED))
-            print(f"memberships ensured: {n} (identities={len(ids)}, projects={len(ALLOWED)})")
-    print(f"PROJECTS_OK created={len(missing)}")
-    return 0
-
-
 def _login_ci():
     """GitHub OIDC → Infisical access token。JWT 由 workflow 每步现取（INFISICAL_AUTH_JWT）。
     identityId 来自 environment variable（同一次 run 里 bootstrap 刚建的话读 OIDC_ID_FILE）。"""
@@ -652,11 +618,10 @@ def cmd_verify():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["plan", "seed-root", "bootstrap", "projects", "capture", "restore", "verify"])
+    ap.add_argument("cmd", choices=["plan", "seed-root", "bootstrap", "capture", "restore", "verify"])
     a = ap.parse_args()
     return {"plan": cmd_plan, "seed-root": cmd_seed_root, "bootstrap": cmd_bootstrap,
-            "projects": cmd_projects, "capture": cmd_capture, "restore": cmd_restore,
-            "verify": cmd_verify}[a.cmd]()
+            "capture": cmd_capture, "restore": cmd_restore, "verify": cmd_verify}[a.cmd]()
 
 
 if __name__ == "__main__":

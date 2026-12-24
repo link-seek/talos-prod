@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: "plan | seed-root | bootstrap | projects | capture | restore | verify | all"
+        description: "plan | seed-root | bootstrap | capture | restore | verify | all"
         type: choice
-        options: [plan, seed-root, bootstrap, projects, capture, restore, verify, all]
+        options: [plan, seed-root, bootstrap, capture, restore, verify, all]
         default: plan
         required: true
       confirm:
@@ -119,17 +119,6 @@ jobs:
           INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
           INFISICAL_ORG_ID: ${{ vars.INFISICAL_ORG_ID }}
         run: python3 ci/infisical_coldstart.py bootstrap
-      - name: projects（只补缺 project）
-        if: inputs.stage == 'projects' || inputs.stage == 'all'
-        env:
-          KUBECONFIG: /tmp/admin.kubeconfig
-        run: |
-          set -euo pipefail
-          JWT=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://github.com/link-seek" \
-            | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
-          echo "::add-mask::$JWT"
-          INFISICAL_AUTH_JWT="$JWT" python3 ci/infisical_coldstart.py projects
       - name: capture（Infisical 现值 → environment secret blob）
         # 不并入 all：restore 失败时 capture 会把 blob 缩水成“只写成功的部分”
         if: inputs.stage == 'capture'

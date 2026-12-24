@@ -64,7 +64,7 @@ jobs:
             https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-talosapply-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          sudo tailscale up --authkey="$KEY" --hostname="ci-talosapply-$GITHUB_RUN_ID" --accept-routes=true --accept-dns=false
       - name: generate configs
         run: |
           set -euo pipefail

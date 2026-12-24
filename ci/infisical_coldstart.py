@@ -23,6 +23,9 @@ import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from write_values import escape_value  # noqa: E402
+
 NS = os.environ.get("NS", "infisical")
 SECRET = os.environ.get("SECRET", "infisical-env")
 REPO = os.environ.get("GITHUB_REPOSITORY", "link-seek/talos-prod")
@@ -483,7 +486,12 @@ def cmd_capture():
         if not kv:
             print(f"[{slug}] 空（跳过）")
             continue
-        sections.append("\n".join([f"[{slug}]"] + [f"{k}={v}" for k, v in sorted(kv.items())]))
+        lines = [f"[{slug}]"]
+        for k, v in sorted(kv.items()):
+            if "\n" in v or "\r" in v:
+                print(f"[{slug}] {k}: 多行值（编码为单行 \\n）")
+            lines.append(f"{k}={escape_value(v)}")
+        sections.append("\n".join(lines))
         total += len(kv)
         print(f"[{slug}] keys={len(kv)}")
     if not sections:

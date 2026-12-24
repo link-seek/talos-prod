@@ -495,8 +495,9 @@ def cmd_capture():
     tok = os.environ.get("AGENT_GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
     if not tok:
         fatal("缺少可写 environment secret 的 GitHub token")
+    # gh secret set: 不给 --body 时才从 stdin 读（--body - 会被当成字面值 "-"）
     r = subprocess.run(["gh", "secret", "set", "INFISICAL_WRITE_BATCH", "--repo", REPO,
-                        "--env", ENVNAME, "--body", "-"],
+                        "--env", ENVNAME],
                        input=blob, capture_output=True, text=True,
                        env={**os.environ, "GH_TOKEN": tok})
     if r.returncode != 0:

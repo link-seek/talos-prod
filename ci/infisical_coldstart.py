@@ -30,7 +30,6 @@ SECRET = os.environ.get("SECRET", "infisical-env")
 REPO = os.environ.get("GITHUB_REPOSITORY", "link-seek/talos-prod")
 ENVNAME = os.environ.get("ENVNAME", "infisical-prod")
 API = "http://127.0.0.1:18080"
-CRED_FILE = "/tmp/ci-writer.json"
 OIDC_ID_FILE = "/tmp/oidc-identity-id"
 OIDC_DISCOVERY_URL = "https://token.actions.githubusercontent.com"
 OIDC_AUDIENCE = "https://github.com/link-seek"
@@ -41,7 +40,6 @@ OIDC_IDENTITIES = [
     ("github-ci-talos-prod", "link-seek/talos-prod",
      "repo:link-seek@307812677/talos-prod@1476143439:environment:infisical-prod"),
 ]
-TRUSTED = [{"ipAddress": "0.0.0.0/0"}, {"ipAddress": "::/0"}]
 
 
 def sh(args, **kw):
@@ -82,7 +80,7 @@ def secret_value(name, key):
 
 def db_counts():
     script = "".join([
-        "for t in users workspace projects secrets identities; do\n",
+        "for t in users workspace projects identities; do\n",
         '  n=$(psql -U infisical -d infisical -tAc "select count(*) from $t" 2>/dev/null || echo NA)\n',
         '  echo "$t=$n"\n',
         "done\n",
@@ -134,7 +132,7 @@ def cmd_plan():
     print(secret_keys(SECRET))
     counts = db_counts()
     print("== DB 计数 ==")
-    for k in ("users", "workspace", "projects", "secrets", "identities"):
+    for k in ("users", "workspace", "projects", "identities"):
         print(f"{k}={counts.get(k, 'NA')}")
     if not port_forward():
         print("status: API 未就绪")
@@ -143,7 +141,6 @@ def cmd_plan():
     st, body = api("GET", "/api/status")
     print("status:", {k: body.get(k) for k in ("message", "emailConfigured", "inviteOnlySignup")})
     users = counts.get("users")
-    secrets_n = counts.get("secrets")
     have_root = secret_exists(SECRET) and all(
         secret_value(SECRET, k) for k in ("ENCRYPTION_KEY", "AUTH_SECRET", "POSTGRES_PASSWORD"))
     if users in ("0", None, "NA"):
@@ -152,7 +149,7 @@ def cmd_plan():
         verdict = "BLOCKED(库有数据但 infisical-env 根材料缺失)"
     else:
         verdict = "READY(bootstrap/restore 可继续)"
-    print("VERDICT:", verdict, f"(secrets={secrets_n})")
+    print("VERDICT:", verdict)
     return 3 if verdict.startswith("BLOCKED") else 0
 
 
@@ -162,9 +159,10 @@ def gh_secret(name, value):
     tok = os.environ.get("AGENT_GITHUB_TOKEN", "")
     if not tok:
         fatal("AGENT_GITHUB_TOKEN 缺失（需要 secrets:write）")
+    # 不带 --body：gh 从 stdin 读值（--body 会把值暴露在进程 argv）
     out = subprocess.run(
-        ["gh", "secret", "set", name, "--env", ENVNAME, "-R", REPO, "--body", value],
-        capture_output=True, text=True, env={**os.environ, "GH_TOKEN": tok},
+        ["gh", "secret", "set", name, "--env", ENVNAME, "-R", REPO],
+        input=value, capture_output=True, text=True, env={**os.environ, "GH_TOKEN": tok},
     )
     if out.returncode != 0:
         fatal(f"gh secret set {name}: {out.stderr[:200]}")
@@ -385,38 +383,6 @@ def _identities(tok, org):
         if ident.get("name"):
             out[ident["name"]] = ident
     return out
-
-
-def ensure_identity(tok, org, name, org_role="member"):
-    exist = _identities(tok, org)
-    ident = exist.get(name)
-    if ident:
-        iid = ident["id"]
-        print(f"identity {name}: reuse {iid}")
-    else:
-        st, ir = api("POST", "/api/v1/identities",
-                     {"name": name, "organizationId": org, "role": org_role}, tok)
-        if st not in (200, 201):
-            fatal(f"建 identity {name} 失败: {st} {ir}")
-        iid = ir["identity"]["id"]
-        print(f"identity {name}: created {iid}")
-    st, att = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}",
-                  {"clientSecretTrustedIps": TRUSTED, "accessTokenTrustedIps": TRUSTED,
-                   "accessTokenTTL": 7200, "accessTokenMaxTTL": 7776000}, tok)
-    if st not in (200, 201) and "already" not in json.dumps(att).lower():
-        fatal(f"{name} 附着 UA 失败: {st} {att}")
-    st, cs = api("POST", f"/api/v1/auth/universal-auth/identities/{iid}/client-secrets", {}, tok)
-    if st not in (200, 201):
-        fatal(f"{name} 建 client secret 失败: {st} {cs}")
-    cid = ((cs.get("clientId")
-            or (cs.get("clientSecretData") or {}).get("clientId")
-            or (cs.get("identityUniversalAuth") or {}).get("clientId")
-            or (att.get("identityUniversalAuth") or {}).get("clientId")) or "")
-    csec = cs.get("clientSecret") or (cs.get("data") or {}).get("clientSecret") or ""
-    if not cid or not csec:
-        fatal(f"{name} clientSecret 响应缺字段: keys={sorted(cs)}")
-    mask(csec)
-    return iid, cid, csec
 
 
 def _workspaces(tok):

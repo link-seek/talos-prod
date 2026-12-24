@@ -230,12 +230,20 @@ def ensure_memberships(tok, org, ids, slugs):
     """确保给定 identity ids 是 slugs 对应项目的 admin 成员。
     （org role=admin 的 machine identity 不会自动出现在 /workspace 列表里，必须显式成员）"""
     works = {w.get("slug"): w for w in _workspaces(tok)}
+    print(f"membership: /api/v1/projects visible={len(works)} slugs={sorted(works)[:12]}")
     added = 0
+    issues = []
     for slug in slugs:
         w = works.get(slug)
-        if not w:
-            continue
-        pid = w.get("id") or w.get("_id")
+        pid = (w or {}).get("id") or (w or {}).get("_id")
+        if not pid:
+            # 列表按 membership 过滤；未 join 的项目按 slug 查（GET /api/v2/workspace/{slug}）
+            st, p = api("GET", f"/api/v2/workspace/{slug}", token=tok)
+            if st == 200:
+                pid = p.get("id") or p.get("_id") or (p.get("workspace") or {}).get("id")
+            else:
+                issues.append(f"{slug}:lookup {st} {str(p)[:100]}")
+                continue
         for iid in ids:
             st, mem = api("POST", f"/api/v2/workspace/{pid}/identity-memberships/{iid}",
                           {"projectId": pid, "identityId": iid,
@@ -243,9 +251,9 @@ def ensure_memberships(tok, org, ids, slugs):
             if st in (200, 201):
                 added += 1
             elif "already" not in json.dumps(mem).lower():
-                fatal(f"membership {slug}/{iid} 失败: {st} {mem}")
-            elif added == 0:
-                print(f"membership diag {slug}: st={st} body={str(mem)[:160]}")
+                issues.append(f"{slug}:post {st} {str(mem)[:120]}")
+    if issues:
+        print("membership issues: " + " | ".join(issues[:5]))
     return added
 
 

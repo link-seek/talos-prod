@@ -244,6 +244,8 @@ def ensure_memberships(tok, org, ids, slugs):
                 added += 1
             elif "already" not in json.dumps(mem).lower():
                 fatal(f"membership {slug}/{iid} 失败: {st} {mem}")
+            elif added == 0:
+                print(f"membership diag {slug}: st={st} body={str(mem)[:160]}")
     return added
 
 
@@ -426,6 +428,15 @@ def cmd_bootstrap():
     # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
     n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
     print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
+    st, w = api("GET", "/api/v1/workspace", token=otok)
+    print(f"diag: admin-token workspaces st={st} n={len((w.get('workspaces') or []))}")
+    # 直接看该 identity 在某项目上的 membership 记录
+    works = {w.get("slug"): w for w in _workspaces(otok)}
+    cg = works.get("platform-cognee") or {}
+    pid_dbg = cg.get("id") or cg.get("_id")
+    iid_dbg = ids["github-ci-talos-prod"]
+    st2, m2 = api("GET", f"/api/v2/workspace/{pid_dbg}/identity-memberships/{iid_dbg}", token=otok)
+    print(f"diag: membership get st={st2} body={str(m2)[:160]}")
     talos_iid = ids["github-ci-talos-prod"]
     with open(OIDC_ID_FILE, "w") as f:
         f.write(talos_iid)

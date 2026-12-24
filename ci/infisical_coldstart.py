@@ -5,9 +5,8 @@
   plan        只读：Secret 存在性、key 名、DB 计数、/api/status → REBUILD / BLOCKED / READY
   seed-root   GitHub environment 根材料（ENCRYPTION_KEY/AUTH_SECRET/PG_PASSWORD）→ k8s infisical-env
               已存在则只比对不覆盖；不一致直接 FAIL（绝不用 GitHub 覆盖运行中的库）
-  bootstrap   首次 bootstrap + ci-writer / operator-reader + ci-writer 授权 + 回写环境 secret
-  projects    从集群 CR（InfisicalStaticSecret / InfisicalAuth）推导 projectSlug 与身份凭据名，
-              缺 project/identity 就补，并在同 namespace 落 cred Secret
+  bootstrap   首次 bootstrap + ci-writer（org admin）+ 回写环境 secret
+  projects    只补缺 project（ALLOWED 白名单）；reader 身份/权限/K8s Auth 由 link-seek/infisical Terraform 声明
   restore     用 write_values.py（PROJECT_SLUG=all）把 GitHub blob 灌回 Infisical
   verify      只读：root token 不在 k8s Secret、身份可登录、每 project key 计数
 
@@ -296,6 +295,7 @@ def _workspaces(tok):
 
 
 def cmd_bootstrap():
+    """初始化 Infisical：admin + ci-writer（其他身份/权限由 link-seek/infisical Terraform 声明）。"""
     if not port_forward():
         fatal("API 未就绪")
     email = os.environ.get("INFISICAL_ADMIN_EMAIL") or "admin@link-seek.local"
@@ -330,114 +330,44 @@ def cmd_bootstrap():
     print("org:", org)
     otok = _org_token(token, org)
 
-    ids = {}
-    for name, org_role, project_role in (("ci-writer", "admin", "admin"),
-                                         ("operator-reader", "member", "viewer")):
-        ids[name] = ensure_identity(otok, org, name, org_role)
-
-    ci_iid = ids["ci-writer"][0]
-    st, resp = api("PATCH", f"/api/v1/identities/{ci_iid}", {"role": "admin"}, otok)
+    iid, cid, csec = ensure_identity(otok, org, "ci-writer", "admin")
+    st, resp = api("PATCH", f"/api/v1/identities/{iid}", {"role": "admin"}, otok)
     if st != 200:
         fatal(f"ci-writer 组织角色 -> admin 失败: {st} {resp}")
     print("ci-writer org role: admin")
-
-    st, p = api("POST", "/api/v1/projects",
-                {"projectName": "platform", "type": "secret-manager"}, otok)
-    pid = ((p.get("project") or {}).get("id") or "") if st in (200, 201) else ""
-    if not pid:
-        pid = next((w.get("id") or w.get("_id") for w in _workspaces(otok)
-                    if w.get("name") == "platform"), "")
-    if pid:
-        for name, (iid, _cid, _csec) in ids.items():
-            role = "admin" if name == "ci-writer" else "viewer"
-            st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
-                          {"roles": [{"role": role}]}, otok)
-            if st not in (200, 201) and "already" not in json.dumps(mem).lower():
-                fatal(f"{name} 加入 project 失败: {st} {mem}")
-    else:
-        print("platform project: 已存在但读不到 id（跳过 platform 成员关系）")
-
-    for name, (iid, cid, csec) in ids.items():
-        base = "INFISICAL_CI" if name == "ci-writer" else "INFISICAL_OPERATOR"
-        gh_secret(base + "_CLIENT_ID", cid)
-        gh_secret(base + "_CLIENT_SECRET", csec)
-        gh_secret(base + "_IDENTITY_ID", iid)
-    _iid, cid, csec = ids["ci-writer"]
+    gh_secret("INFISICAL_CI_CLIENT_ID", cid)
+    gh_secret("INFISICAL_CI_CLIENT_SECRET", csec)
+    gh_secret("INFISICAL_CI_IDENTITY_ID", iid)
     with open(CRED_FILE, "w") as f:
         json.dump({"clientId": cid, "clientSecret": csec}, f)
     os.chmod(CRED_FILE, 0o600)
-    print("identities provisioned; creds -> environment secret + 本次 run 临时文件")
+    print("ci-writer provisioned（reader 身份 + K8s Auth 在 link-seek/infisical Terraform）")
     return 0
 
 
-# ---------------------------------------------------------------- projects + 身份
-
-def _cr(kind):
-    out = kube("get", kind, "-A", "-o", "json")
-    if out.returncode != 0:
-        fatal(f"读不到 {kind}: " + (out.stderr or "")[:200])
-    return json.loads(out.stdout).get("items") or []
-
+# ---------------------------------------------------------------- projects
 
 def cmd_projects():
+    """只补缺 project；reader 身份 / 权限 / 认证方式由 link-seek/infisical Terraform 声明。"""
     if not port_forward():
         fatal("API 未就绪")
     token = _login_ci()
-    works = _workspaces(token)
-    by_slug = {w.get("slug"): w for w in works}
-    org = next((w.get("orgId") for w in works if w.get("orgId")), "")
-
-    wanted = {}  # (ns, slug) -> cred secret name
-    for it in _cr("infisicalstaticsecrets"):
-        ns = it["metadata"]["namespace"]
-        for src in ((it.get("spec") or {}).get("sources") or []):
-            slug = src.get("projectSlug")
-            if slug:
-                wanted[(ns, slug)] = ""
-    for it in _cr("infisicalauths"):
-        ns = it["metadata"]["namespace"]
-        ref = (((it.get("spec") or {}).get("universal") or {}).get("clientIdRef") or {})
-        cname = ref.get("name")
-        for (ns2, slug) in list(wanted):
-            if ns2 == ns and cname and not wanted[(ns2, slug)]:
-                wanted[(ns2, slug)] = cname
-
-    print(f"期望: {len(wanted)} 个 (namespace, project)")
-    created = 0
-    for (ns, slug), cname in sorted(wanted.items()):
-        proj = by_slug.get(slug)
-        if not proj:
-            st, p = api("POST", "/api/v1/projects",
-                        {"projectName": slug, "type": "secret-manager"}, token)
-            if st not in (200, 201):
-                fatal(f"建 project {slug} 失败: {st} {p}")
-            proj = p.get("project") or {}
-            print(f"project {slug}: created")
-            created += 1
-            if (proj.get("slug") or "") != slug:
-                fatal(f"新 project slug 不是预期的 {slug}（实际 {proj.get('slug')}），"
-                      "需人工建 project 并确保 slug 与 blob 段一致")
-        pid = proj.get("id") or proj.get("_id")
-        if not cname:
-            print(f"{ns}/{slug}: CR 未声明凭据 Secret 名（跳过身份）")
-            continue
-        iname = cname.replace("-own-ua", "-operator")
-        iid, cid, csec = ensure_identity(token, org, iname)
-        st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
-                      {"roles": [{"role": "viewer"}]}, token)
-        if st not in (200, 201) and "already" not in json.dumps(mem).lower():
-            fatal(f"{iname} 加入 {slug} 失败: {st} {mem}")
-        y = sh(["kubectl", "-n", ns, "create", "secret", "generic", cname,
-                f"--from-literal=clientId={cid}", f"--from-literal=clientSecret={csec}",
-                "--dry-run=client", "-o", "yaml"])
-        if y.returncode != 0:
-            fatal(f"生成 {ns}/{cname} 失败")
-        ap = subprocess.run(["kubectl", "apply", "-f", "-"], input=y.stdout,
-                            capture_output=True, text=True)
-        if ap.returncode != 0:
-            fatal(f"apply {ns}/{cname} 失败: " + (ap.stderr or "")[:160])
-        print(f"{ns}/{slug}: identity={iname} secret={cname} ok")
-    print(f"PROJECTS_OK created={created} pairs={len(wanted)}")
+    works = {w.get("slug"): w for w in _workspaces(token)}
+    missing = sorted(ALLOWED - set(works))
+    if not missing:
+        print(f"projects: 全部存在（{len(ALLOWED)}）")
+        return 0
+    for slug in missing:
+        st, p = api("POST", "/api/v1/projects",
+                    {"projectName": slug, "type": "secret-manager"}, token)
+        if st not in (200, 201):
+            fatal(f"建 project {slug} 失败: {st} {p}")
+        proj = p.get("project") or {}
+        got = proj.get("slug") or ""
+        if got != slug:
+            fatal(f"新 project slug 不是预期的 {slug}（实际 {got}）；需人工建 project 并确保 slug 与 blob 段一致")
+        print(f"project {slug}: created")
+    print(f"PROJECTS_OK created={len(missing)}")
     return 0
 
 

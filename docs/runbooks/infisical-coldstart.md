@@ -34,8 +34,8 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 |---|---|---|
 | `plan` | Secret 存在性、key 名、DB 计数、API 状态 → READY/BLOCKED | 否 |
 | `seed-root` | GitHub 根材料 → k8s `infisical-env`；已存在且一致则 no-op，不一致直接 FAIL | 是 |
-| `bootstrap` | `/api/v1/admin/bootstrap` + `ci-writer`/`operator-reader` 身份 + ci-writer 组织 admin + 回写 `INFISICAL_CI_*`/`INFISICAL_OPERATOR_*` | 是 |
-| `projects` | 读集群里 `InfisicalStaticSecret` / `InfisicalAuth` CR，按 `projectSlug` 补齐 project，补 per-app 身份并在同 namespace 落 `<ns>-own-ua` Secret | 是 |
+| `bootstrap` | `/api/v1/admin/bootstrap` + 建 `ci-writer` 身份（org admin）+ 回写 `INFISICAL_CI_*` | 是 |
+| `projects` | 只补缺 project（`write_values.ALLOWED` 8 个 slug）；**reader 身份 / 权限 / K8s Auth 不在本流水线** | 是 |
 | `capture` | 反向：Infisical 现值 → environment secret `INFISICAL_WRITE_BATCH`（按 `write_values.ALLOWED` 每个 slug 出一段，0 key 也出空段；只打印计数；**不并入 `all`**） | 是 |
 | `restore` | `write_values.py --PROJECT_SLUG=all`：blob 全段 → Infisical（永不删除） | 是 |
 | `verify` | root token 不在 k8s Secret、ci-writer 可登录、每 project key 计数 | 是 |
@@ -64,3 +64,10 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 - blob 里出现 `ALLOWED` 之外的段（或该段 `removed` 非空且无 `allow_delete=CONFIRM`）→ 整体拒绝，不写任何 project
 - key 名规则：`^[A-Za-z_][A-Za-z0-9_-]*$`（ASCII，字母/下划线开头）
 - 改 `ALLOWED` 白名单时必须同步：capture 输出的段 = `ALLOWED`，blob 段 = `ALLOWED`
+
+## 身份与认证（在 `link-seek/infisical` 仓）
+
+- 机器身份、项目级角色、Kubernetes Auth 全部是 **`link-seek/infisical` 的 Terraform 声明**（project-scoped identity `infisical-reader-<key>` + `InfisicalAuth` 走 `method: kubernetes`）
+- 该仓 `iac.yml` apply 后会把 `identityId` 写进各 ns 的 `infisical-identity-<key>` Secret；消费方 CR 的 `identityIdRef`/`serviceAccountRef` 引用它
+- 本仓冷启动只负责：根材料、admin + ci-writer、project 存在性、值还原、只读校验
+- 全新实例的冷启动顺序：`seed-root → bootstrap → projects → restore` → 在 `link-seek/infisical` 跑 `iac apply` → 合 CR（或已合）

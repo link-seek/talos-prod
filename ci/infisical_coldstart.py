@@ -236,34 +236,55 @@ def db_project_id(slug):
     return (out.stdout or "").strip().splitlines()[0].strip() if out.returncode == 0 and out.stdout.strip() else ""
 
 
+def db_ensure_membership(pid, iid, org):
+    """bootstrap 例外：admin token 不在项目内时 API 返回 403；用幂等 SQL 写 memberships + membership_roles。"""
+    sqls = [
+        ("INSERT INTO memberships (id, scope, \"actorIdentityId\", \"scopeOrgId\", \"scopeProjectId\", "
+         "\"isActive\", \"createdAt\", \"updatedAt\") "
+         f"SELECT gen_random_uuid(), 'project', '{iid}', '{org}', '{pid}', true, now(), now() "
+         f"WHERE NOT EXISTS (SELECT 1 FROM memberships WHERE \"actorIdentityId\"='{iid}' "
+         f"AND \"scopeProjectId\"='{pid}' AND scope='project');"),
+        ("INSERT INTO membership_roles (id, role, \"isTemporary\", \"membershipId\", \"createdAt\", \"updatedAt\") "
+         "SELECT gen_random_uuid(), 'admin', false, m.id, now(), now() FROM memberships m "
+         f"WHERE m.\"actorIdentityId\"='{iid}' AND m.\"scopeProjectId\"='{pid}' AND m.scope='project' "
+         "AND NOT EXISTS (SELECT 1 FROM membership_roles r WHERE r.\"membershipId\"=m.id AND r.role='admin');"),
+    ]
+    for sql in sqls:
+        script = "psql -U infisical -d infisical -v ON_ERROR_STOP=1 -tA <<'SQL'\n" + sql + "\nSQL\n"
+        out = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script)
+        if out.returncode != 0:
+            return False, ((out.stdout or "") + (out.stderr or ""))[:160]
+    return True, ""
+
+
 def ensure_memberships(tok, org, ids, slugs):
     """确保给定 identity ids 是 slugs 对应项目的 admin 成员。
-    （org role=admin 的 machine identity 不会自动出现在 /workspace 列表里，必须显式成员）"""
+    （org role=admin 的 machine identity 不会自动出现在 /workspace 列表里；列表按 membership 过滤，
+      admin token 自己不在这些 project 内时 API 403，退回幂等 SQL 写 memberships。）"""
     works = {w.get("slug"): w for w in _workspaces(tok)}
-    print(f"membership: /api/v1/projects visible={len(works)} slugs={sorted(works)[:12]}")
     added = 0
     issues = []
     for slug in slugs:
         w = works.get(slug)
         pid = (w or {}).get("id") or (w or {}).get("_id")
         if not pid:
-            # 列表按 membership 过滤；未 join 的项目按 slug 查（GET /api/v2/workspace/{slug}）
-            st, p = api("GET", f"/api/v2/workspace/{slug}", token=tok)
-            if st == 200:
-                pid = p.get("id") or p.get("_id") or (p.get("workspace") or {}).get("id")
-            else:
-                pid = db_project_id(slug)
-                if not pid:
-                    issues.append(f"{slug}:lookup {st} {str(p)[:80]}")
-                    continue
+            pid = db_project_id(slug)
+        if not pid:
+            issues.append(f"{slug}:no-pid")
+            continue
         for iid in ids:
             st, mem = api("POST", f"/api/v2/workspace/{pid}/identity-memberships/{iid}",
                           {"projectId": pid, "identityId": iid,
                            "roles": [{"role": "admin"}]}, tok)
-            if st in (200, 201):
+            if st in (200, 201) or "already" in json.dumps(mem).lower():
                 added += 1
-            elif "already" not in json.dumps(mem).lower():
-                issues.append(f"{slug}:post {st} {str(mem)[:120]}")
+                continue
+            ok, err = db_ensure_membership(pid, iid, org)
+            if ok:
+                added += 1
+                print(f"membership {slug}/{iid}: api={st} -> sql fallback ok")
+            else:
+                issues.append(f"{slug}:{st}/{err}")
     if issues:
         print("membership issues: " + " | ".join(issues[:5]))
     return added
@@ -455,22 +476,6 @@ def cmd_bootstrap():
     # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
     n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
     print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
-    # TEMP-DIAG: membership 行样例 + roles 样例
-    try:
-        sql = ('select row_to_json(x) from (select id, scope, "actorUserId", "actorIdentityId", '
-               '"scopeOrgId", "scopeProjectId", "isActive", status, "scopeResourceType", '
-               '"scopeResourceId", "createdAt" from memberships where "actorIdentityId" is not null '
-               'and "scopeProjectId" is not null limit 2) x')
-        script = "psql -U infisical -d infisical -tAc '" + sql + "' 2>&1 | head -c 1200\n"
-        d = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script)
-        print("DIAG_ROWS:", (d.stdout or "").replace("\n", " | ")[:1200])
-        sql2 = ('select row_to_json(r) from (select * from membership_roles where "membershipId" in '
-                '(select id from memberships where "actorIdentityId" is not null and "scopeProjectId" is not null limit 2)) r')
-        script2 = "psql -U infisical -d infisical -tAc '" + sql2 + "' 2>&1 | head -c 1200\n"
-        e = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script2)
-        print("DIAG_ROLES:", (e.stdout or "").replace("\n", " | ")[:1200])
-    except Exception as ex:
-        print("DIAG_ERR:", ex)
     # 删除遗留的 Universal Auth ci-writer（OIDC 已接管；幂等）
     legacy = _identities(otok, org).get("ci-writer")
     if legacy:

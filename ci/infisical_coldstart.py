@@ -455,18 +455,20 @@ def cmd_bootstrap():
     # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
     n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
     print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
-    # TEMP-DIAG: membership 行样例 + DDL
+    # TEMP-DIAG: membership 行样例 + roles 样例
     try:
-        script = ("psql -U infisical -d infisical -tAc \"select row_to_json(x) from ("
-                  "select id, scope, \\\"actorUserId\\\", \\\"actorIdentityId\\\", \\\"scopeOrgId\\\", \\\"scopeProjectId\\\", "
-                  "\\\"isActive\\\", status, \\\"scopeResourceType\\\", \\\"scopeResourceId\\\" "
-                  "from memberships where \\\"actorIdentityId\\\" is not null and \\\"scopeProjectId\\\" is not null limit 2) x\" 2>&1 | head -c 1200\n")
-        script = script.replace("\\\"", "\"")
+        sql = ('select row_to_json(x) from (select id, scope, "actorUserId", "actorIdentityId", '
+               '"scopeOrgId", "scopeProjectId", "isActive", status, "scopeResourceType", '
+               '"scopeResourceId", "createdAt" from memberships where "actorIdentityId" is not null '
+               'and "scopeProjectId" is not null limit 2) x')
+        script = "psql -U infisical -d infisical -tAc '" + sql + "' 2>&1 | head -c 1200\n"
         d = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script)
-        print("DIAG_ROWS:", (d.stdout or "").replace("\n", " | ")[:1400])
-        t = ("psql -U infisical -d infisical -c \"\\d memberships\" 2>&1 | head -50\n").replace("\\\"", "\"")
-        e = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=t)
-        print("DIAG_DDL:", (e.stdout or "").replace("\n", " | ")[:1400])
+        print("DIAG_ROWS:", (d.stdout or "").replace("\n", " | ")[:1200])
+        sql2 = ('select row_to_json(r) from (select * from membership_roles where "membershipId" in '
+                '(select id from memberships where "actorIdentityId" is not null and "scopeProjectId" is not null limit 2)) r')
+        script2 = "psql -U infisical -d infisical -tAc '" + sql2 + "' 2>&1 | head -c 1200\n"
+        e = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script2)
+        print("DIAG_ROLES:", (e.stdout or "").replace("\n", " | ")[:1200])
     except Exception as ex:
         print("DIAG_ERR:", ex)
     # 删除遗留的 Universal Auth ci-writer（OIDC 已接管；幂等）

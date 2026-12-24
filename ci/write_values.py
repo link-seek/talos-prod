@@ -172,11 +172,12 @@ def validate(sections, require_all=False):
 def project(tok, slug):
     st, w = api("GET", "/api/v1/workspace", token=tok)
     if st != 200:
-        fatal(f"列 project 失败: {st}")
-    for x in (w.get("workspaces") or []):
+        fatal(f"列 project 失败: {st} {str(w)[:200]}")
+    works = w.get("workspaces") or []
+    for x in works:
         if x.get("slug") == slug:
             return x.get("id") or x.get("_id")
-    fatal(f"project 不存在: {slug}")
+    fatal(f"project 不存在: {slug}; visible({len(works)})={sorted(str(x.get('slug')) for x in works)[:20]}")
 
 
 def current(tok, pid):

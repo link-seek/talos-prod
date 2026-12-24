@@ -43,7 +43,7 @@ gh workflow run infisical-coldstart.yml -R link-seek/talos-prod \
 
 - `seed-root` 永不覆盖已存在的根材料：两边不一致必须人工判断（用错 `ENCRYPTION_KEY` 会让全库不可解）
 - `restore` 只 add/change，不 delete：若库里存在 blob 没有的 key，`restore` 会直接 FAIL（`allow_delete` 为空）；需要人工确认后用 `write-values` + `allow_delete=CONFIRM` 清理
-- 同一 run 里 `bootstrap` 新建的 `identityId` 通过 `/tmp/oidc-identity-id` 传给 `projects`/`restore`/`verify`（GitHub variable 在同一 run 内读不到新值）
+- 同一 run 里 `bootstrap` 新建的 `identityId` 通过 `/tmp/oidc-identity-id` 传给 `restore`/`verify`（GitHub variable 在同一 run 内读不到新值）
 - `capture` 只在“运行时是准的、blob 落后了”（首次灌存量、手工改过 Infisical）时用；单独跑，不要和 `restore` 串在 `all` 里
 
 ## 一次性动作（不再有 stage，用命令留痕）

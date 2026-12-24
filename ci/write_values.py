@@ -13,6 +13,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -21,11 +22,12 @@ import urllib.request
 
 API = "http://127.0.0.1:18080"
 ALLOWED = {
-    "platform-hhti", "platform-opencode-yingxin", "platform-opencode-team",
+    "platform-opencode-yingxin", "platform-opencode-team",
     "platform-opencode-xieyucheng", "platform-opencode-tunnel",
     "platform-opencode-boss-test", "platform-go-proxy", "platform-cognee",
     "platform-cognee-broker",
 }
+KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 def sh(a, stdin=None):
@@ -122,16 +124,20 @@ def parse_blob(text):
             continue
         k, v = line.split("=", 1)
         k = k.strip()
-        if not k or not k.replace("_", "").replace("-", "").isalnum():
+        if not KEY_RE.match(k):
             bad.append(f"line {i}: bad key {k!r}")
             continue
         sections.setdefault(cur, {})[k] = unescape_value(v)
     return sections, bad
 
 
-def validate(sections):
-    """写前轻校验：白名单、非空、长度、控制字符。返回问题列表。"""
+def validate(sections, require_all=False):
+    """写前轻校验：分段齐套、白名单、非空、长度、控制字符。返回问题列表。"""
     bad = []
+    if require_all:
+        missing = sorted(ALLOWED - set(sections))
+        if missing:
+            bad.append("blob 缺少全部声明段: " + ",".join(f"[{s}]" for s in missing))
     for slug, kv in sections.items():
         if slug not in ALLOWED:
             bad.append(f"[{slug}] 不在白名单")
@@ -231,7 +237,7 @@ def main():
         targets = sorted(sections)
         if not targets:
             fatal("blob 为空（没有任何 [project] 分段）")
-        problems = validate(sections)
+        problems = validate(sections, require_all=True)
     else:
         if slug not in ALLOWED:
             fatal(f"project_slug 不在白名单: {slug}")

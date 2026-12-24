@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from write_values import escape_value  # noqa: E402
+from write_values import ALLOWED, escape_value  # noqa: E402
 
 NS = os.environ.get("NS", "infisical")
 SECRET = os.environ.get("SECRET", "infisical-env")
@@ -32,7 +32,6 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "link-seek/talos-prod")
 ENVNAME = os.environ.get("ENVNAME", "infisical-prod")
 API = "http://127.0.0.1:18080"
 CRED_FILE = "/tmp/ci-writer.json"
-SLUG_PREFIX = os.environ.get("SLUG_PREFIX", "platform")
 TRUSTED = [{"ipAddress": "0.0.0.0/0"}, {"ipAddress": "::/0"}]
 
 
@@ -471,11 +470,13 @@ def cmd_capture():
     if not port_forward():
         fatal("API 未就绪")
     token = _login_ci()
+    works = {w.get("slug"): w for w in _workspaces(token) if w.get("slug")}
     sections, total = [], 0
-    for w in sorted(_workspaces(token), key=lambda x: x.get("slug", "")):
-        slug = w.get("slug") or ""
-        if not slug.startswith(SLUG_PREFIX):
-            continue
+    # 与写入口同一份白名单：ALLOWED 每个 slug 都出一段（0 key 也出空段），保证 blob 是完整声明
+    for slug in sorted(ALLOWED):
+        w = works.get(slug)
+        if not w:
+            fatal(f"ALLOWED 里的 project 不存在于 Infisical: {slug}（先建 project 或更正白名单）")
         pid = w.get("id") or w.get("_id")
         st, r = api("GET", f"/api/v3/secrets/raw?workspaceId={pid}&environment=prod&secretPath=/",
                     token=token)
@@ -483,9 +484,6 @@ def cmd_capture():
             fatal(f"读 {slug} 失败: {st}")
         kv = {x["secretKey"]: x.get("secretValue", "") for x in (r.get("secrets") or [])
               if x.get("secretKey")}
-        if not kv:
-            print(f"[{slug}] 空（跳过）")
-            continue
         lines = [f"[{slug}]"]
         for k, v in sorted(kv.items()):
             if "\n" in v or "\r" in v:
@@ -494,8 +492,6 @@ def cmd_capture():
         sections.append("\n".join(lines))
         total += len(kv)
         print(f"[{slug}] keys={len(kv)}")
-    if not sections:
-        fatal("没有可导出的 project（slug 前缀 " + SLUG_PREFIX + "）")
     if dry:
         print(f"DRY_RUN: sections={len(sections)} keys={total}（未写 GitHub）")
         return 0
@@ -554,8 +550,8 @@ def cmd_verify():
     try:
         token = _login_ci()
     except SystemExit:
-        print("verify: ci-writer 不可登录（SKIP project 计数）")
-        return 0 if ok else 1
+        print("verify: ci-writer 不可登录 -> FAIL")
+        return 1
     st, w = api("GET", "/api/v1/workspace", token=token)
     if st != 200:
         print(f"verify: 列 project 失败 {st}")

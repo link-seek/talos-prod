@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 15
     env:
       SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-      TS_AUTHKEY: tskey-auth-config-check
+      # TS_AUTHKEY 不在此写值：gen-configs.sh 会从 sops 解密 talos/patches/tailscale-auth.enc.yaml
       OUT_DIR: out
     steps:
       - uses: actions/checkout@v4

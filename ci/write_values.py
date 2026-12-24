@@ -83,8 +83,30 @@ def login():
     fatal("ci-writer login 失败")
 
 
+def unescape_value(v):
+    """blob 里值单行存储：\\ -> \\、\\n -> 换行、\\r -> CR。format 见 escape_value。"""
+    out, i = [], 0
+    while i < len(v):
+        c = v[i]
+        if c == "\\" and i + 1 < len(v):
+            n = v[i + 1]
+            if n == "n":
+                out.append("\n"); i += 2; continue
+            if n == "r":
+                out.append("\r"); i += 2; continue
+            if n == "\\":
+                out.append("\\"); i += 2; continue
+        out.append(c); i += 1
+    return "".join(out)
+
+
+def escape_value(v):
+    return v.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+
+
 def parse_blob(text):
-    """返回 (sections, bad)。sections: {slug: {KEY: value}}；[slug] 分段头。"""
+    """返回 (sections, bad)。sections: {slug: {KEY: value}}；[slug] 分段头。
+    值用 escape_value/unescape_value 单行编码（支持多行值，如 PEM/JSON）。"""
     sections, bad, cur = {}, [], ""
     for i, line in enumerate(text.splitlines(), 1):
         line = line.rstrip("\r")
@@ -103,7 +125,7 @@ def parse_blob(text):
         if not k or not k.replace("_", "").replace("-", "").isalnum():
             bad.append(f"line {i}: bad key {k!r}")
             continue
-        sections.setdefault(cur, {})[k] = v
+        sections.setdefault(cur, {})[k] = unescape_value(v)
     return sections, bad
 
 
@@ -119,7 +141,7 @@ def validate(sections):
                 bad.append(f"[{slug}] {k}: 空值")
             if len(v) > 32768:
                 bad.append(f"[{slug}] {k}: 值过长 {len(v)}")
-            if any(ord(c) < 32 for c in v):
+            if any(ord(c) < 32 and c not in "\n\r\t" for c in v):
                 bad.append(f"[{slug}] {k}: 含控制字符")
     return bad
 

@@ -5,9 +5,9 @@
   plan        只读：Secret 存在性、key 名、DB 计数、/api/status → REBUILD / BLOCKED / READY
   seed-root   GitHub environment 根材料（ENCRYPTION_KEY/AUTH_SECRET/PG_PASSWORD）→ k8s infisical-env
               已存在则只比对不覆盖；不一致直接 FAIL（绝不用 GitHub 覆盖运行中的库）
-  bootstrap   首次 bootstrap + ci-writer（org admin）+ 回写环境 secret
+  bootstrap   首次 bootstrap + 建两个 GitHub OIDC 身份（org admin，bootstrap 例外）+ 写 GitHub variable
   projects    只补缺 project（ALLOWED 白名单）；reader 身份/权限/K8s Auth 由 link-seek/infisical Terraform 声明
-  restore     用 write_values.py（PROJECT_SLUG=all）把 GitHub blob 灌回 Infisical
+  restore     用 write_values.py（PROJECT_SLUG=all）把 GitHub blob 灌回 Infisical（OIDC 认证）
   verify      只读：root token 不在 k8s Secret、身份可登录、每 project key 计数
 
 所有输出只打印 key 名 / ID / 计数，绝不打印值。
@@ -31,6 +31,16 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "link-seek/talos-prod")
 ENVNAME = os.environ.get("ENVNAME", "infisical-prod")
 API = "http://127.0.0.1:18080"
 CRED_FILE = "/tmp/ci-writer.json"
+OIDC_ID_FILE = "/tmp/oidc-identity-id"
+OIDC_DISCOVERY_URL = "https://token.actions.githubusercontent.com"
+OIDC_AUDIENCE = "https://github.com/link-seek"
+# GitHub OIDC 身份（immutable subject 格式，由 oidc-probe 实测；environment=infisical-prod 才可拿 token）
+OIDC_IDENTITIES = [
+    ("github-ci-infisical", "link-seek/infisical",
+     "repo:link-seek@307812677/infisical@1509543216:environment:infisical-prod"),
+    ("github-ci-talos-prod", "link-seek/talos-prod",
+     "repo:link-seek@307812677/talos-prod@1476143439:environment:infisical-prod"),
+]
 TRUSTED = [{"ipAddress": "0.0.0.0/0"}, {"ipAddress": "::/0"}]
 
 
@@ -215,6 +225,59 @@ def cmd_seed_root():
 
 # ---------------------------------------------------------------- bootstrap
 
+def gh_variable(name, value, repo):
+    tok = os.environ.get("AGENT_GITHUB_TOKEN", "")
+    if not tok:
+        fatal("AGENT_GITHUB_TOKEN 缺失（需要 variables:write）")
+    out = subprocess.run(
+        ["gh", "variable", "set", name, "--repo", repo, "--env", ENVNAME, "--body", value],
+        capture_output=True, text=True, env={**os.environ, "GH_TOKEN": tok},
+    )
+    if out.returncode != 0:
+        fatal(f"gh variable set {name} --repo {repo}: {(out.stderr or '')[:200]}")
+
+
+def ensure_oidc_identity(tok, org, name, subject):
+    """确保 GitHub OIDC CI 身份存在且 OIDC Auth 绑定到给定 subject（org admin）。"""
+    ident = _identities(tok, org).get(name)
+    if ident:
+        iid = ident["id"]
+        print(f"identity {name}: reuse {iid}")
+    else:
+        st, ir = api("POST", "/api/v1/identities",
+                     {"name": name, "organizationId": org, "role": "admin"}, tok)
+        if st not in (200, 201):
+            fatal(f"建 identity {name} 失败: {st} {ir}")
+        iid = ir["identity"]["id"]
+        print(f"identity {name}: created {iid}")
+    st, resp = api("PATCH", f"/api/v1/identities/{iid}", {"role": "admin"}, tok)
+    if st != 200:
+        fatal(f"{name} 组织角色 -> admin 失败: {st} {resp}")
+    body = {
+        "identityId": iid,
+        "oidcDiscoveryUrl": OIDC_DISCOVERY_URL,
+        "boundIssuer": OIDC_DISCOVERY_URL,
+        "boundAudiences": OIDC_AUDIENCE,
+        "boundSubject": subject,
+        "boundClaims": {},
+        "claimMetadataMapping": {},
+        "accessTokenTTL": 3600,
+        "accessTokenMaxTTL": 86400,
+        "accessTokenNumUsesLimit": 0,
+    }
+    st, cur = api("GET", f"/api/v1/auth/oidc-auth/identities/{iid}", token=tok)
+    if st == 200:
+        st, resp = api("PATCH", f"/api/v1/auth/oidc-auth/identities/{iid}", body, tok)
+    elif st == 404:
+        st, resp = api("POST", f"/api/v1/auth/oidc-auth/identities/{iid}", body, tok)
+    else:
+        fatal(f"{name} 读 OIDC 配置失败: {st} {cur}")
+    if st not in (200, 201):
+        fatal(f"{name} 绑定 OIDC Auth 失败: {st} {resp}")
+    print(f"identity {name}: OIDC auth bound subject={subject}")
+    return iid
+
+
 def _login_token(email, password):
     last = None
     for path in ("/api/v1/auth/login", "/api/v3/auth/login", "/api/v2/auth/login"):
@@ -330,18 +393,25 @@ def cmd_bootstrap():
     print("org:", org)
     otok = _org_token(token, org)
 
-    iid, cid, csec = ensure_identity(otok, org, "ci-writer", "admin")
-    st, resp = api("PATCH", f"/api/v1/identities/{iid}", {"role": "admin"}, otok)
-    if st != 200:
-        fatal(f"ci-writer 组织角色 -> admin 失败: {st} {resp}")
-    print("ci-writer org role: admin")
-    gh_secret("INFISICAL_CI_CLIENT_ID", cid)
-    gh_secret("INFISICAL_CI_CLIENT_SECRET", csec)
-    gh_secret("INFISICAL_CI_IDENTITY_ID", iid)
-    with open(CRED_FILE, "w") as f:
-        json.dump({"clientId": cid, "clientSecret": csec}, f)
-    os.chmod(CRED_FILE, 0o600)
-    print("ci-writer provisioned（reader 身份 + K8s Auth 在 link-seek/infisical Terraform）")
+    # GitHub OIDC CI 身份（bootstrap 例外：用管理员 token 建；之后所有 CI 用 OIDC 换短 token）
+    ids = {}
+    for name, repo, subject in OIDC_IDENTITIES:
+        iid = ensure_oidc_identity(otok, org, name, subject)
+        ids[name] = iid
+        gh_variable("INFISICAL_OIDC_IDENTITY_ID", iid, repo)
+        print(f"gh variable INFISICAL_OIDC_IDENTITY_ID -> {repo} (env {ENVNAME})")
+    talos_iid = ids["github-ci-talos-prod"]
+    with open(OIDC_ID_FILE, "w") as f:
+        f.write(talos_iid)
+    os.chmod(OIDC_ID_FILE, 0o600)
+    # 删除遗留的 Universal Auth ci-writer（OIDC 已接管；幂等）
+    legacy = _identities(otok, org).get("ci-writer")
+    if legacy:
+        st, resp = api("DELETE", f"/api/v1/identities/{legacy['id']}", token=otok)
+        print(f"legacy ci-writer delete: {st}")
+        if st not in (200, 204):
+            fatal(f"删除 legacy ci-writer 失败: {st} {resp}")
+    print("bootstrap done: OIDC identities ready（reader 身份在 link-seek/infisical Terraform）")
     return 0
 
 
@@ -372,24 +442,23 @@ def cmd_projects():
 
 
 def _login_ci():
-    cid = os.environ.get("CI_ID", "")
-    csec = os.environ.get("CI_SECRET", "")
-    if not cid and os.path.exists(CRED_FILE):
-        d = json.load(open(CRED_FILE))
-        cid, csec = d.get("clientId", ""), d.get("clientSecret", "")
-    if not cid or not csec:
-        fatal("缺少 ci-writer 凭据（stage=all 会用本次 run bootstrap 生成的那份）")
-    for p in ("/api/v1/auth/universal-auth/login", "/api/v2/auth/universal-auth/login",
-              "/api/v3/auth/universal-auth/login"):
-        st, b = api("POST", p, {"clientId": cid, "clientSecret": csec})
-        if st == 200:
-            tok = b.get("accessToken") or b.get("token") or (b.get("data") or {}).get("token")
-            if tok:
-                mask(tok)
-                return tok
-        if st != 404:
-            break
-    fatal("ci-writer 登录失败")
+    """GitHub OIDC → Infisical access token。JWT 由 workflow 每步现取（INFISICAL_AUTH_JWT）。
+    identityId 来自 environment variable（同一次 run 里 bootstrap 刚建的话读 OIDC_ID_FILE）。"""
+    jwt = os.environ.get("INFISICAL_AUTH_JWT", "")
+    iid = os.environ.get("INFISICAL_OIDC_IDENTITY_ID", "")
+    if not iid and os.path.exists(OIDC_ID_FILE):
+        iid = open(OIDC_ID_FILE).read().strip()
+    if not jwt:
+        fatal("缺少 INFISICAL_AUTH_JWT（workflow 需 permissions: id-token: write 并现取 OIDC token）")
+    if not iid:
+        fatal("缺少 INFISICAL_OIDC_IDENTITY_ID（GitHub environment variable 未写；先跑 bootstrap）")
+    st, b = api("POST", "/api/v1/auth/oidc-auth/login", {"identityId": iid, "jwt": jwt})
+    if st == 200:
+        tok = b.get("accessToken") or b.get("token") or (b.get("data") or {}).get("token")
+        if tok:
+            mask(tok)
+            return tok
+    fatal(f"OIDC 登录失败: {st} {str(b)[:200]}")
 
 
 # ---------------------------------------------------------------- restore
@@ -442,12 +511,10 @@ def cmd_capture():
 
 def cmd_restore():
     env = dict(os.environ)
-    if not env.get("CI_ID") and os.path.exists(CRED_FILE):
-        d = json.load(open(CRED_FILE))
-        env["CI_ID"] = d.get("clientId", "")
-        env["CI_SECRET"] = d.get("clientSecret", "")
-    if not env.get("CI_ID"):
-        fatal("缺少 ci-writer 凭据（请用 stage=all，或在 bootstrap 之后单独跑）")
+    if not env.get("INFISICAL_OIDC_IDENTITY_ID") and os.path.exists(OIDC_ID_FILE):
+        env["INFISICAL_OIDC_IDENTITY_ID"] = open(OIDC_ID_FILE).read().strip()
+    if not env.get("INFISICAL_AUTH_JWT") or not env.get("INFISICAL_OIDC_IDENTITY_ID"):
+        fatal("缺少 OIDC 凭据（workflow 现取 INFISICAL_AUTH_JWT；identityId 来自 variable 或 bootstrap）")
     env["PROJECT_SLUG"] = "all"
     env["DRY_RUN"] = "false"
     env["ALLOW_DELETE"] = ""

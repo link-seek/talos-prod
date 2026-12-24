@@ -6,7 +6,8 @@
   BATCH         dotenv 内容（来自 environment secret INFISICAL_WRITE_BATCH）
   DRY_RUN       true/false
   ALLOW_DELETE  "" 或 CONFIRM（all 模式下任一 project 有删除都会整体拒绝）
-  CI_ID/CI_SECRET  ci-writer UA 凭据
+  INFISICAL_AUTH_JWT + INFISICAL_OIDC_IDENTITY_ID  GitHub OIDC → Infisical（现用）
+  CI_ID/CI_SECRET  旧 Universal Auth（过渡兼容）
   VERIFY_SECRET 可选 "namespace/name"，逗号分隔多个；写后校验 operator 版本注解变化
 只打印 key 名与 sha256 前缀，不打印值。
 """
@@ -71,7 +72,23 @@ def api(m, p, b=None, token=None):
 
 
 def login():
-    cid, csec = os.environ["CI_ID"], os.environ["CI_SECRET"]
+    """GitHub OIDC → Infisical token（INFISICAL_AUTH_JWT + INFISICAL_OIDC_IDENTITY_ID）。
+    过渡期兼容旧 Universal Auth（CI_ID/CI_SECRET）。"""
+    jwt = os.environ.get("INFISICAL_AUTH_JWT", "")
+    iid = os.environ.get("INFISICAL_OIDC_IDENTITY_ID", "")
+    if not iid and os.path.exists("/tmp/oidc-identity-id"):
+        iid = open("/tmp/oidc-identity-id").read().strip()
+    if jwt and iid:
+        st, b = api("POST", "/api/v1/auth/oidc-auth/login", {"identityId": iid, "jwt": jwt})
+        if st == 200:
+            tok = b.get("accessToken") or b.get("token") or (b.get("data") or {}).get("token")
+            if tok:
+                print("::add-mask::" + tok)
+                return tok
+        fatal(f"OIDC 登录失败: {st} {str(b)[:200]}")
+    cid, csec = os.environ.get("CI_ID", ""), os.environ.get("CI_SECRET", "")
+    if not cid or not csec:
+        fatal("缺少 Infisical 凭据（需 INFISICAL_AUTH_JWT + INFISICAL_OIDC_IDENTITY_ID）")
     for p in ("/api/v1/auth/universal-auth/login", "/api/v2/auth/universal-auth/login",
               "/api/v3/auth/universal-auth/login"):
         st, b = api("POST", p, {"clientId": cid, "clientSecret": csec})

@@ -16,6 +16,7 @@ on:
         default: ""
 permissions:
   contents: read
+  id-token: write
 concurrency:
   group: infisical-coldstart
   cancel-in-progress: false
@@ -64,6 +65,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: infisical-prod
+    env:
+      INFISICAL_OIDC_IDENTITY_ID: ${{ vars.INFISICAL_OIDC_IDENTITY_ID }}
     steps:
       - uses: actions/checkout@v4
       - name: 闸门校验
@@ -106,7 +109,7 @@ jobs:
           INFISICAL_AUTH_SECRET: ${{ secrets.INFISICAL_AUTH_SECRET }}
           INFISICAL_PG_PASSWORD: ${{ secrets.INFISICAL_PG_PASSWORD }}
         run: python3 ci/infisical_coldstart.py seed-root
-      - name: bootstrap（初始化 + ci-writer/operator-reader + 回写环境 secret）
+      - name: bootstrap（初始化 + GitHub OIDC CI 身份 + 写 variable）
         if: inputs.stage == 'bootstrap' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
@@ -115,34 +118,50 @@ jobs:
           INFISICAL_ADMIN_PASSWORD: ${{ secrets.INFISICAL_ADMIN_PASSWORD }}
           INFISICAL_ORG_ID: ${{ vars.INFISICAL_ORG_ID }}
         run: python3 ci/infisical_coldstart.py bootstrap
-      - name: projects（按集群 CR 补齐 project + per-app 身份凭据）
+      - name: projects（只补缺 project）
         if: inputs.stage == 'projects' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
-          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-        run: python3 ci/infisical_coldstart.py projects
+        run: |
+          set -euo pipefail
+          JWT=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://github.com/link-seek" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$JWT"
+          INFISICAL_AUTH_JWT="$JWT" python3 ci/infisical_coldstart.py projects
       - name: capture（Infisical 现值 → environment secret blob）
         # 不并入 all：restore 失败时 capture 会把 blob 缩水成“只写成功的部分”
         if: inputs.stage == 'capture'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
           AGENT_GITHUB_TOKEN: ${{ secrets.BOOTSTRAP_GH_TOKEN || secrets.AGENT_GITHUB_TOKEN }}
-          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
-          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-        run: python3 ci/infisical_coldstart.py capture
+        run: |
+          set -euo pipefail
+          JWT=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://github.com/link-seek" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$JWT"
+          INFISICAL_AUTH_JWT="$JWT" python3 ci/infisical_coldstart.py capture
       - name: restore（GitHub blob → Infisical，PROJECT_SLUG=all）
         if: inputs.stage == 'restore' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
           BATCH: ${{ secrets.INFISICAL_WRITE_BATCH }}
-          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
-          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-        run: python3 ci/infisical_coldstart.py restore
+        run: |
+          set -euo pipefail
+          JWT=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://github.com/link-seek" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$JWT"
+          INFISICAL_AUTH_JWT="$JWT" python3 ci/infisical_coldstart.py restore
       - name: verify（只读）
         if: inputs.stage == 'verify' || inputs.stage == 'all'
         env:
           KUBECONFIG: /tmp/admin.kubeconfig
-          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
-          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-        run: python3 ci/infisical_coldstart.py verify
+        run: |
+          set -euo pipefail
+          JWT=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://github.com/link-seek" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$JWT"
+          INFISICAL_AUTH_JWT="$JWT" python3 ci/infisical_coldstart.py verify

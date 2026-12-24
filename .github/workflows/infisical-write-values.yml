@@ -26,6 +26,7 @@ on:
         default: ""
 permissions:
   contents: read
+  id-token: write
 concurrency:
   group: infisical-write-values
   cancel-in-progress: false
@@ -80,6 +81,11 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           ALLOW_DELETE: ${{ inputs.allow_delete }}
           VERIFY_SECRET: ${{ inputs.verify_secret }}
-          CI_ID: ${{ secrets.INFISICAL_CI_CLIENT_ID }}
-          CI_SECRET: ${{ secrets.INFISICAL_CI_CLIENT_SECRET }}
-        run: python3 ci/write_values.py
+          INFISICAL_OIDC_IDENTITY_ID: ${{ vars.INFISICAL_OIDC_IDENTITY_ID }}
+        run: |
+          set -euo pipefail
+          JWT=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://github.com/link-seek" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+          echo "::add-mask::$JWT"
+          INFISICAL_AUTH_JWT="$JWT" python3 ci/write_values.py

@@ -265,13 +265,14 @@ def ensure_oidc_identity(tok, org, name, subject):
         "accessTokenMaxTTL": 86400,
         "accessTokenNumUsesLimit": 0,
     }
+    # 未绑定 OIDC 时 GET 返回 400 "does not have OIDC Auth attached"（不是 404）
     st, cur = api("GET", f"/api/v1/auth/oidc-auth/identities/{iid}", token=tok)
     if st == 200:
         st, resp = api("PATCH", f"/api/v1/auth/oidc-auth/identities/{iid}", body, tok)
-    elif st == 404:
-        st, resp = api("POST", f"/api/v1/auth/oidc-auth/identities/{iid}", body, tok)
     else:
-        fatal(f"{name} 读 OIDC 配置失败: {st} {cur}")
+        st, resp = api("POST", f"/api/v1/auth/oidc-auth/identities/{iid}", body, tok)
+        if st not in (200, 201) and "already" in json.dumps(resp).lower():
+            st, resp = api("PATCH", f"/api/v1/auth/oidc-auth/identities/{iid}", body, tok)
     if st not in (200, 201):
         fatal(f"{name} 绑定 OIDC Auth 失败: {st} {resp}")
     print(f"identity {name}: OIDC auth bound subject={subject}")

@@ -226,6 +226,16 @@ def cmd_seed_root():
 # ---------------------------------------------------------------- bootstrap
 
 
+def db_project_id(slug):
+    """bootstrap 例外：admin token 不在项目内时，用只读 SQL 取 project id（projects 表）。"""
+    if not slug or not all(c.isalnum() or c == "-" for c in slug):
+        return ""
+    script = (f"psql -U infisical -d infisical -tAc \"select id from projects where slug='{slug}' limit 1\" "
+              "2>/dev/null\n")
+    out = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script)
+    return (out.stdout or "").strip().splitlines()[0].strip() if out.returncode == 0 and out.stdout.strip() else ""
+
+
 def ensure_memberships(tok, org, ids, slugs):
     """确保给定 identity ids 是 slugs 对应项目的 admin 成员。
     （org role=admin 的 machine identity 不会自动出现在 /workspace 列表里，必须显式成员）"""
@@ -242,8 +252,10 @@ def ensure_memberships(tok, org, ids, slugs):
             if st == 200:
                 pid = p.get("id") or p.get("_id") or (p.get("workspace") or {}).get("id")
             else:
-                issues.append(f"{slug}:lookup {st} {str(p)[:100]}")
-                continue
+                pid = db_project_id(slug)
+                if not pid:
+                    issues.append(f"{slug}:lookup {st} {str(p)[:80]}")
+                    continue
         for iid in ids:
             st, mem = api("POST", f"/api/v2/workspace/{pid}/identity-memberships/{iid}",
                           {"projectId": pid, "identityId": iid,

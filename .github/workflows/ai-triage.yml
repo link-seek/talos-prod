@@ -28,9 +28,9 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TALOSCONFIG: /home/runner/.talos/config
       KUBECONFIG: /home/runner/.kube/config
-      LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
-      LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
-      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      LITELLM_BASE_URL: ${{ vars.OPENCODE_BASE_URL }}
+      LITELLM_API_KEY: ${{ secrets.COROUTER_API_KEY }}
+      OPENCODE_API_KEY: ${{ secrets.COROUTER_API_KEY }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
       TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOS_READER_CONFIG_B64: ${{ secrets.TALOS_READER_CONFIG_B64 }}

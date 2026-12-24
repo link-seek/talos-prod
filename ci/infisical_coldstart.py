@@ -455,18 +455,18 @@ def cmd_bootstrap():
     # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
     n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
     print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
-    # TEMP-DIAG: DB schema for identity-project memberships
+    # TEMP-DIAG: membership 行样例 + DDL
     try:
-        script = ("psql -U infisical -d infisical -tAc \"select table_name||':'||column_name from information_schema.columns "
-                  "where table_schema='public' and table_name in ("
-                  "'identity_project_memberships','identity_project_membership_roles','identity_memberships','identity_membership_roles','memberships','membership_roles') "
-                  "order by table_name, ordinal_position\" 2>/dev/null\n")
+        script = ("psql -U infisical -d infisical -tAc \"select row_to_json(x) from ("
+                  "select id, scope, \\\"actorUserId\\\", \\\"actorIdentityId\\\", \\\"scopeOrgId\\\", \\\"scopeProjectId\\\", "
+                  "\\\"isActive\\\", status, \\\"scopeResourceType\\\", \\\"scopeResourceId\\\" "
+                  "from memberships where \\\"actorIdentityId\\\" is not null and \\\"scopeProjectId\\\" is not null limit 2) x\" 2>&1 | head -c 1200\n")
+        script = script.replace("\\\"", "\"")
         d = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script)
-        print("DIAG_COLS:", (d.stdout or "").replace("\n", " | ")[:1200])
-        t = ("psql -U infisical -d infisical -tAc \"select table_name from information_schema.tables "
-             "where table_schema='public' and table_name ilike '%member%' order by 1\" 2>/dev/null\n")
+        print("DIAG_ROWS:", (d.stdout or "").replace("\n", " | ")[:1400])
+        t = ("psql -U infisical -d infisical -c \"\\d memberships\" 2>&1 | head -50\n").replace("\\\"", "\"")
         e = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=t)
-        print("DIAG_TABLES:", (e.stdout or "").replace("\n", " ")[:500])
+        print("DIAG_DDL:", (e.stdout or "").replace("\n", " | ")[:1400])
     except Exception as ex:
         print("DIAG_ERR:", ex)
     # 删除遗留的 Universal Auth ci-writer（OIDC 已接管；幂等）

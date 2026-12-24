@@ -455,6 +455,20 @@ def cmd_bootstrap():
     # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
     n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
     print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
+    # TEMP-DIAG: DB schema for identity-project memberships
+    try:
+        script = ("psql -U infisical -d infisical -tAc \"select table_name||':'||column_name from information_schema.columns "
+                  "where table_schema='public' and table_name in ("
+                  "'identity_project_memberships','identity_project_membership_roles','identity_memberships','identity_membership_roles','memberships','membership_roles') "
+                  "order by table_name, ordinal_position\" 2>/dev/null\n")
+        d = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=script)
+        print("DIAG_COLS:", (d.stdout or "").replace("\n", " | ")[:1200])
+        t = ("psql -U infisical -d infisical -tAc \"select table_name from information_schema.tables "
+             "where table_schema='public' and table_name ilike '%member%' order by 1\" 2>/dev/null\n")
+        e = kube("-n", NS, "exec", "-i", "deploy/infisical-postgres", "--", "sh", "-s", stdin=t)
+        print("DIAG_TABLES:", (e.stdout or "").replace("\n", " ")[:500])
+    except Exception as ex:
+        print("DIAG_ERR:", ex)
     # 删除遗留的 Universal Auth ci-writer（OIDC 已接管；幂等）
     legacy = _identities(otok, org).get("ci-writer")
     if legacy:

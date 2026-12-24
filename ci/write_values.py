@@ -170,10 +170,11 @@ def validate(sections, require_all=False):
 
 
 def project(tok, slug):
-    st, w = api("GET", "/api/v1/workspace", token=tok)
+    # GET /api/v1/projects：org 内全部 project（/api/v1/workspace 只返回已加入/默认的少数）
+    st, w = api("GET", "/api/v1/projects", token=tok)
     if st != 200:
         fatal(f"列 project 失败: {st} {str(w)[:200]}")
-    works = w.get("workspaces") or []
+    works = w.get("projects") or w.get("workspaces") or []
     for x in works:
         if x.get("slug") == slug:
             return x.get("id") or x.get("_id")

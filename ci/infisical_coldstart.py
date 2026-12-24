@@ -376,10 +376,17 @@ def ensure_identity(tok, org, name, org_role="member"):
 
 
 def _workspaces(tok):
-    st, body = api("GET", "/api/v1/workspace", token=tok)
+    """org 内全部 project（GET /api/v1/projects）。
+    /api/v1/workspace 只返回 identity 自己加入的少数项目；用 /api/v1/projects 才能看到未 join 的 8 个。"""
+    st, body = api("GET", "/api/v1/projects", token=tok)
     if st != 200:
-        fatal(f"列 project 失败: {st} {body}")
-    return body.get("workspaces") or []
+        fatal(f"列 project 失败: {st} {str(body)[:200]}")
+    out = []
+    for p in (body.get("projects") or []):
+        out.append({"id": p.get("id") or p.get("_id"), "slug": p.get("slug"),
+                    "orgId": p.get("orgId") or os.environ.get("INFISICAL_ORG_ID", ""),
+                    "name": p.get("name") or ""})
+    return out
 
 
 def cmd_bootstrap():
@@ -428,19 +435,6 @@ def cmd_bootstrap():
     # 两个 CI 身份都必须是每个 ALLOWED project 的 admin 成员（否则 /api/v1/workspace 看不到项目）
     n = ensure_memberships(otok, org, sorted(ids.values()), sorted(ALLOWED))
     print(f"project memberships ensured: {n} (projects={len(ALLOWED)})")
-    st, w = api("GET", "/api/v1/workspace", token=otok)
-    print(f"diag: admin-token workspaces st={st} n={len((w.get('workspaces') or []))}")
-    # 直接看该 identity 在某项目上的 membership 记录
-    works = {w.get("slug"): w for w in _workspaces(otok)}
-    cg = works.get("platform-cognee") or {}
-    pid_dbg = cg.get("id") or cg.get("_id")
-    iid_dbg = ids["github-ci-talos-prod"]
-    st2, m2 = api("GET", f"/api/v2/workspace/{pid_dbg}/identity-memberships/{iid_dbg}", token=otok)
-    print(f"diag: membership get st={st2} body={str(m2)[:160]}")
-    talos_iid = ids["github-ci-talos-prod"]
-    with open(OIDC_ID_FILE, "w") as f:
-        f.write(talos_iid)
-    os.chmod(OIDC_ID_FILE, 0o600)
     # 删除遗留的 Universal Auth ci-writer（OIDC 已接管；幂等）
     legacy = _identities(otok, org).get("ci-writer")
     if legacy:
@@ -475,11 +469,12 @@ def cmd_projects():
             fatal(f"新 project slug 不是预期的 {slug}（实际 {got}）；需人工建 project 并确保 slug 与 blob 段一致")
         print(f"project {slug}: created")
     # OIDC CI 身份补 project admin 成员（org admin 不会自动出现在 /workspace 列表）
-    org = ""
-    for w in _workspaces(token):
-        org = w.get("orgId") or ""
-        if org:
-            break
+    org = os.environ.get("INFISICAL_ORG_ID", "")
+    if not org:
+        for w in _workspaces(token):
+            org = w.get("orgId") or ""
+            if org:
+                break
     if org:
         ident = _identities(token, org)
         ids = [ident[name]["id"] for name, _, _ in OIDC_IDENTITIES if name in ident]

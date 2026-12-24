@@ -67,6 +67,7 @@ jobs:
     environment: infisical-prod
     env:
       INFISICAL_OIDC_IDENTITY_ID: ${{ vars.INFISICAL_OIDC_IDENTITY_ID }}
+      INFISICAL_ORG_ID: ${{ vars.INFISICAL_ORG_ID }}
     steps:
       - uses: actions/checkout@v4
       - name: 闸门校验

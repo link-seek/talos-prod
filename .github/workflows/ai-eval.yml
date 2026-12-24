@@ -30,10 +30,9 @@ jobs:
     timeout-minutes: 40
     env:
       KUBECONFIG: /home/runner/.kube/config
-      LITELLM_BASE_URL: ${{ vars.OPENCODE_BASE_URL }}
-      LITELLM_API_KEY: ${{ secrets.COROUTER_API_KEY }}
-      OPENCODE_API_KEY: ${{ secrets.COROUTER_API_KEY }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      LITELLM_BASE_URL: ${{ fromJSON(vars.OPENCODE_MODEL).apiBase }}
+      LITELLM_API_KEY: ${{ secrets.OPENDESIGN_KEY }}
+      OPENCODE_API_KEY: ${{ secrets.OPENDESIGN_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,6 +42,11 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: ai-eval
+      - name: resolve model from org var
+        env:
+          MODEL_VAR: ${{ vars.OPENCODE_MODEL }}
+        run: |
+          python3 -c 'import json,os;o=json.loads(os.environ["MODEL_VAR"]);a=o.get("apiId") or o["cli"].rsplit("/",1)[-1];print("AGENT_MODEL="+a)' >> "$GITHUB_ENV"
       - name: llm probe
         run: |
           set -euo pipefail

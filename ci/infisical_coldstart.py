@@ -237,8 +237,9 @@ def ensure_memberships(tok, org, ids, slugs):
             continue
         pid = w.get("id") or w.get("_id")
         for iid in ids:
-            st, mem = api("POST", f"/api/v1/projects/{pid}/memberships/identities/{iid}",
-                          {"roles": [{"role": "admin"}]}, tok)
+            st, mem = api("POST", f"/api/v2/workspace/{pid}/identity-memberships/{iid}",
+                          {"projectId": pid, "identityId": iid,
+                           "roles": [{"role": "admin"}]}, tok)
             if st in (200, 201):
                 added += 1
             elif "already" not in json.dumps(mem).lower():

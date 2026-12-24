@@ -23,10 +23,9 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      LITELLM_BASE_URL: ${{ vars.OPENCODE_BASE_URL }}
-      LITELLM_API_KEY: ${{ secrets.COROUTER_API_KEY }}
-      OPENCODE_API_KEY: ${{ secrets.COROUTER_API_KEY }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      LITELLM_BASE_URL: ${{ fromJSON(vars.OPENCODE_MODEL).apiBase }}
+      LITELLM_API_KEY: ${{ secrets.OPENDESIGN_KEY }}
+      OPENCODE_API_KEY: ${{ secrets.OPENDESIGN_KEY }}
       ISSUE: ${{ github.event.issue.number || inputs.issue }}
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +42,11 @@ jobs:
           if [ -n "${TALOSCONFIG:-}" ] || [ -n "${KUBECONFIG:-}" ]; then
             echo "FAIL: propose job 不允许集群凭证"; exit 1
           fi
+      - name: resolve model from org var
+        env:
+          MODEL_VAR: ${{ vars.OPENCODE_MODEL }}
+        run: |
+          python3 -c 'import json,os;o=json.loads(os.environ["MODEL_VAR"]);a=o.get("apiId") or o["cli"].rsplit("/",1)[-1];print("AGENT_MODEL="+a)' >> "$GITHUB_ENV"
       - name: run propose
         run: |
           set -euo pipefail

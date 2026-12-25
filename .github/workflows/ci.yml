@@ -1,10 +1,10 @@
 name: ci
 
 # 唯一 CI 门禁（ruleset protect-main 必过 context = `ci`）。
-# 单 job 串行（快 → 慢，全跑约 2 分钟）：
-#   1) 静态检查：agent 单测 + nodes.yaml schema + eval selftest + actionlint（原 policy-check）
-#   2) Terraform 静态校验：fmt + init -backend=false + validate（原 tf-validate，huawei/oci）
-#   3) Talos 配置生成链：SOPS 解密 → gen-configs → talosctl validate --strict（原 talos-config-check）
+# 每段都是独有的（不重复的）检查：
+#   1) agent 单测（62 个；已包含 nodes.yaml schema 与 eval selftest 的断言）+ actionlint
+#   2) Terraform validate（huawei/oci；validate 不通过就没法手动 apply）
+#   3) Talos 配置生成链：SOPS 解密 → gen-configs → talosctl validate --strict（真正的构建校验）
 # 手动 Terraform plan 报告仍走 tf-plan.yml（诊断，不是门禁）。
 on:
   pull_request:
@@ -33,10 +33,6 @@ jobs:
         run: pip install --quiet pyyaml
       - name: agent unit tests
         run: python3 -m unittest discover -s agent/tests -v
-      - name: nodes schema
-        run: python3 talos/check_nodes.py
-      - name: eval selftest
-        run: python3 agent/eval/eval.py --selftest
       - name: actionlint
         run: |
           set -euo pipefail
@@ -49,12 +45,11 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.17.3"
-      - name: terraform fmt + validate (huawei, oci)
+      - name: terraform validate (huawei, oci)
         run: |
           set -euo pipefail
           for d in infra/terraform/huawei infra/terraform/oci; do
             echo "== $d"
-            terraform -chdir="$d" fmt -check -diff || echo "WARN: $d 存在 fmt 差异（不阻塞，validate 为准）"
             terraform -chdir="$d" init -backend=false -input=false
             terraform -chdir="$d" validate
           done

@@ -1,6 +1,6 @@
-> ⚠️ **已失效（2026-12-13）**：应用层已迁 `k8s-platform`，文中 `apps/`、`clusters/poc/` 均不存在；
-> `talos-rebuild.yml` 已加停用守卫。重建请以 `k8s-platform/clusters/prod` 的 Flux 链为准，
-> 本文仅保留节点层拆建步骤供参考。
+> ⚠️ **节点层专用**：应用层已迁 `k8s-platform`，`talos-rebuild.yml` 已删除。
+> 集群重建请以 `k8s-platform/clusters/prod` 的 Flux 链为准；本文只保留节点层拆建
+> （`talos-teardown.yml` + 手工 bootstrap）步骤供参考。
 
 # Talos POC 原地拆建（官方链路）
 
@@ -23,14 +23,15 @@
 ## 顺序
 
 - 提交 1 `talos-teardown.yml`：stage + 擦 EPHEMERAL + 清旧 tailnet 设备
-- 提交 2 `talos-rebuild.yml`：bootstrap + health + Flux + Omnara + 重签 CI secrets
+- 提交 2 CP `talosctl bootstrap`（手工，或由 k8s-platform 的重建流程驱动）→ `talosctl health`
+- 提交 3 应用层：Flux 从 `k8s-platform/clusters/prod` 收敛（本仓不再提供 rebuild workflow）
 
 ## 验收
 
 - `talosctl health` 绿
 - `kubectl get nodes` 4/4 Ready
 - `apply-config --dry-run` 四台 `No changes`
-- `https://omnara.xieyucheng.top/healthz` 通
+- `k8s-platform` 的 Flux `ks` 全 `Ready`（`flux -n flux-system get ks`）
 
 ## 已知坑位（2026-12-04 实操）
 
@@ -43,7 +44,6 @@
   20m。节点一直不注册时先看 controller-manager 镜像/CSR，不要急着重置。
 - **ingress-nginx NodePort 固定 `31724`(https)/`31723`(http)**：Cloudflare tunnel 的
   origin 写死 `https://192.168.1.76:31724`，重建后不要让它随机分配。
-- **Omnara SOPS Secret 必须有 `metadata.name/namespace`**；`swr-pull` 要用当前
-  `SWR_LOGIN_USER/PASS` 生成，旧凭证会导致 SWR token 401。
+- **`swr-pull` 要用当前 `SWR_LOGIN_USER/PASS` 生成**，旧凭证会导致 SWR token 401。
 - **tailnet 旧设备**：同名旧设备会以 offline 留在 tailnet；`talnet-ip.py`/`talnet-targets.py`
   已优先 online/新设备，必要时可按 hostname + offline 清理。

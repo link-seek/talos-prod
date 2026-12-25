@@ -54,7 +54,7 @@ docs/                  架构、runbook、按日期归档的交付记录
 | `talos-apply.yml` | 单节点应用完整配置 | `nodes-prod` 人工批准；默认 dry-run，`try` 模式自带回滚 |
 | `talos-upgrade.yml` | 逐台升级 Talos | 每台升级前 etcd 快照，`max-parallel=1`，逐台人工批准，失败即停 |
 | `talos-config-check.yml` | 渲染配置的静态检查 | 只读 |
-| `talos-node-stats.yml` / `verify-talos-nodes.yml` | 节点只读采集 / 复核 | 只读 |
+| `talos-node-stats.yml` | 节点只读采集（CPU/内存/load） | 只读 |
 | `build-talos-oci-image.yml` | 构建带 tailscale/iscsi 扩展的 Talos 安装镜像 | 手动 |
 
 ### 灾备与 break-glass
@@ -77,7 +77,6 @@ break-glass 的正确用法见 [`docs/runbooks/a-self-breakglass.md`](docs/runbo
 | `ai-triage.yml` | issue 标签 `ai-triage` → 只读排障 → 结构化根因 |
 | `ai-propose.yml` | 标签 `ai-propose` → 最小 diff + 路径白名单 → PR（零集群权限） |
 | `ai-eval.yml` | selftest（默认零成本）；手动可勾选真实模型 |
-| `bootstrap-aiops.yml` | 一次性创建 AI triage 的只读身份 |
 | `policy-check.yml` | PR 阶段：agent 单测、`nodes.yaml` schema、eval selftest、actionlint |
 | `tf-plan.yml` / `tf-validate.yml` | Terraform plan / validate |
 

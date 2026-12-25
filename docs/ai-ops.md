@@ -215,11 +215,11 @@ Service selector 不匹配。真跑模型：`gh workflow run ai-eval.yml -f kind
 | service-no-endpoints | 1.000 | pass |
 
 链路：Kind 临时集群 → 注入故障 → `agent/triage.py` 真实调用 OpenCode Go
-（`beam-free`）→ 只读 kubectl 工具 → schema 校验 → 关键词打分。5/5 通过。
+（当时 `beam-free`；当前统一 `deepseek-v4.1-flash-eco`）→ 只读 kubectl 工具 → schema 校验 → 关键词打分。5/5 通过。
 
-模型接入注意：OpenCode Go 要求每个会话发稳定的 `x-opencode-session`，且 API
-model id 用原生 `beam-free`（不是 CLI 的 `opencode-go/beam-free`）。`agent/llm.py`
-已处理这两点。
+模型接入注意：Chat 轨已统一到 OpenDesign 上游（`amr-link`）的
+`deepseek-v4.1-flash-eco`；模型/base 由 org 变量 `OPENCODE_MODEL` 提供，`agent/llm.py`
+会取 `apiId`（`cli` 去掉 `provider/` 前缀）。Go 入口才需要 `x-opencode-session`。
 
 ### 2026-11-29 真实 POC 集群（issue #43）
 

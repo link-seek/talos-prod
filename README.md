@@ -62,7 +62,6 @@ docs/                  架构、runbook、按日期归档的交付记录
 | workflow | 用途 |
 |---|---|
 | `restore-drill.yml` | 从备份重建节点的演练 |
-| `talos-rebuild.yml` | **已停用**（引用已迁走的 `clusters/poc` 路径，触发即 fail-fast；重写前不要用） |
 | `talos-teardown.yml` | 拆除/重建前清理（破坏性，人工批准） |
 | `grant-peer-access.yml` | 在 A 内现签 scoped admin（默认 2h、删 SA 即失效） |
 | `issue-a-creds-to-b.yml` | 向 ops 签发临时凭据（对外授权） |
@@ -126,7 +125,7 @@ gh workflow run talos-apply.yml --repo link-seek/talos-prod -f node=talos-hw41 -
 
 - [`docs/runbooks/a-self-breakglass.md`](docs/runbooks/a-self-breakglass.md)
 - [`docs/runbooks/node-rebuild.md`](docs/runbooks/node-rebuild.md)
-- [`docs/runbooks/rebuild-official.md`](docs/runbooks/rebuild-official.md)（其中 `talos-rebuild.yml` 已停用，见横幅）
+- [`docs/runbooks/rebuild-official.md`](docs/runbooks/rebuild-official.md)（节点层拆建；建集群走 `k8s-platform/clusters/prod`）
 
 ## 原则
 

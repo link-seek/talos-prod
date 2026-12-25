@@ -31,9 +31,7 @@
 
 ```
 talos/                 节点层：version / schematic / nodes.yaml / patches / SOPS secrets
-talos/scripts/         gen-configs / talnet-* / node_stats / bootstrap-aiops 等节点 CLI
-agent/                 AI triage / propose（只读诊断 + 提案，无集群写权限）
-policy/                Kyverno 规则在 k8s-platform；本目录只剩 agent 的包入口
+talos/scripts/         gen-configs / talnet-* / node_stats 等节点 CLI
 infra/terraform/       云资源 import/plan
 scripts/               仓库级 verify.sh（本地确定性自检）
 docs/                  架构、runbook、按日期归档的交付记录
@@ -68,17 +66,14 @@ docs/                  架构、runbook、按日期归档的交付记录
 break-glass 的正确用法见 [`docs/runbooks/a-self-breakglass.md`](docs/runbooks/a-self-breakglass.md)：
 默认身份是只读 SA，需要时现签 scoped admin，用完立刻吊销；**不要把 admin 证书/文件当常驻凭据**。
 
-### AI 运维与校验
+### 校验
 
 | workflow | 用途 |
 |---|---|
-| `ai-triage.yml` | issue 标签 `ai-triage` → 只读排障 → 结构化根因 |
-| `ai-propose.yml` | 标签 `ai-propose` → 最小 diff + 路径白名单 → PR（零集群权限） |
-| `ai-eval.yml` | selftest（默认零成本）；手动可勾选真实模型 |
-| `ci.yml` | **唯一 CI 门禁**（必过 `ci`）：agent 单测（含 nodes schema / eval selftest）+ actionlint → TF validate → Talos 配置生成校验 |
+| `ci.yml` | **唯一 CI 门禁**（必过 `ci`）：`nodes.yaml` schema + actionlint → TF validate → Talos 配置生成校验 |
 | `tf-plan.yml` | 手动 dispatch：Terraform plan 报告（诊断，非门禁） |
 
-本地自检（不需要集群和模型）：
+本地自检：
 
 ```bash
 ./scripts/verify.sh

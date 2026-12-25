@@ -41,7 +41,7 @@ kyverno 4/4 Running；disallow-privileged Ready
 
 - `infra/terraform/huawei`：VPC / 默认安全组 / `kubespan-oci-talos4` 规则（import 块）
 - `infra/terraform/oci`：安全列表（import 块）
-- `tf-validate.yml`：fmt + `init -backend=false` + validate —— **两朵云均 success**
+- `ci.yml`（Terraform validate 段，原 `tf-validate.yml`）：fmt + `init -backend=false` + validate —— **两朵云均 success**
 - `tf-plan.yml`（import 块生效，实测）：
 
 ```

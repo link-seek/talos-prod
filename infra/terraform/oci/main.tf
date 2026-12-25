@@ -1,6 +1,6 @@
 # OCI 资源纳管（import 现有）。只覆盖安全列表（KubeSpan/Tailscale 规则所在）。
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.17.0"
   required_providers {
     oci  = {
       source = "oracle/oci"

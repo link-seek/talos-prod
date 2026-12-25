@@ -46,7 +46,7 @@ def chat(
     if not key:
         raise LLMError("缺少 LITELLM_API_KEY / OPENAI_API_KEY / OPENCODE_API_KEY")
 
-    default_model = "beam-free" if os.environ.get("OPENCODE_API_KEY") else "gpt-4o-mini"
+    default_model = "deepseek-v4.1-flash-eco"
     model_name = model or os.environ.get("AGENT_MODEL") or default_model
     # OpenCode CLI 用 opencode-go/<id>；Go API 要原生 <id>。
     if os.environ.get("OPENCODE_API_KEY") and not os.environ.get("LITELLM_BASE_URL"):

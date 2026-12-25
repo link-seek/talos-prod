@@ -2,7 +2,7 @@ name: ci
 
 # 唯一 CI 门禁（ruleset protect-main 必过 context = `ci`）。
 # 每段都是独有的（不重复的）检查：
-#   1) agent 单测（62 个；已包含 nodes.yaml schema 与 eval selftest 的断言）+ actionlint
+#   1) 静态检查：nodes.yaml schema（talos/check_nodes.py）+ actionlint
 #   2) Terraform validate（huawei/oci；validate 不通过就没法手动 apply）
 #   3) Talos 配置生成链：SOPS 解密 → gen-configs → talosctl validate --strict（真正的构建校验）
 # 手动 Terraform plan 报告仍走 tf-plan.yml（诊断，不是门禁）。
@@ -31,8 +31,8 @@ jobs:
           python-version: "3.12"
       - name: install pyyaml
         run: pip install --quiet pyyaml
-      - name: agent unit tests
-        run: python3 -m unittest discover -s agent/tests -v
+      - name: nodes schema
+        run: python3 talos/check_nodes.py
       - name: actionlint
         run: |
           set -euo pipefail

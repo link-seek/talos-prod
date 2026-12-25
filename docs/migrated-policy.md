@@ -17,8 +17,7 @@
 
 本仓现在只保留：
 
-- `agent/` 及其单测（`ci.yml` 仍在跑）；
-- `talos/check_nodes.py`（`nodes.yaml` schema 校验）；
+- `talos/check_nodes.py`（`nodes.yaml` schema 校验，`ci.yml` 的 `nodes schema` 步）；
 - `scripts/verify.sh`（上述本地检查的一键入口）。
 
 删除条件已满足：`ci.yml` 与 `scripts/verify.sh` 已不再依赖任何已迁走的副本。

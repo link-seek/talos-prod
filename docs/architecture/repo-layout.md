@@ -16,9 +16,7 @@ ops 集群在 [`link-seek/talos-ops`](https://github.com/link-seek/talos-ops)。
 │   ├── nodes.yaml         节点身份唯一真源（角色/内网/公网/安装盘/tailnet 名）
 │   ├── patches/           common、per-role、per-node patch
 │   ├── secrets.enc.yaml   集群 secrets bundle（SOPS）
-│   └── scripts/           gen-configs / talnet-* / node_stats / bootstrap-aiops
-├── agent/                 AI triage/propose：代码、prompt、schema、测试（无集群写权限）
-├── policy/                agent 包入口（Kyverno 规则真源在 k8s-platform/clusters/prod/policy）
+│   └── scripts/           gen-configs / talnet-* / node_stats
 ├── infra/terraform/       云资源 import/plan
 ├── scripts/               仓库级 CLI：verify.sh
 └── docs/                  架构、runbook、按日期归档的交付记录
@@ -32,9 +30,7 @@ ops 集群在 [`link-seek/talos-ops`](https://github.com/link-seek/talos-ops)。
 | 目录 | 放什么 | 不放什么 |
 |---|---|---|
 | `talos/` | 版本、schematic、`nodes.yaml`、patch、SOPS 密文 | 渲染后的 `out/*.yaml`、明文私钥 |
-| `talos/scripts/` | Talos CLI：配置生成、tailnet 解析、节点统计、AI 身份准备 | 业务 manifest、明文密钥 |
-| `agent/` | triage/propose/eval 代码、prompt、schema、测试 | 集群 manifest、集群写权限 |
-| `policy/` | agent 包入口 | Kyverno/清单策略（已迁到 k8s-platform） |
+| `talos/scripts/` | Talos CLI：配置生成、tailnet 解析、节点统计 | 业务 manifest、明文密钥 |
 | `infra/terraform/` | 云资源 import/plan | K8s 运行时对象 |
 | `scripts/` | 仓库级 `verify.sh` | Talos 专属脚本（放 `talos/scripts/`） |
 | `docs/` | 架构、runbook、按日期归档的历史记录 | 运行产物 |

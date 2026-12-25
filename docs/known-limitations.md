@@ -9,7 +9,7 @@
 | Talos CI | ✅ 已配 | `TS_API_KEY`/`TALOSCONFIG_B64` 已配；`render --base` 仍需 base config secret |
 | Flannel MTU | ✅ 已纳管 | `addons/flannel-mtu` 由 Flux 管 `kube-flannel-cfg`（MTU=1200），Talos 重建后自动纠偏 |
 | OCI 公网 IP | ✅ 已验证 | 实例重建后 IP 变：`talos/scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
-| tailnet 重打 tag | ✅ 已验证 | `talos/scripts/retag-tailnet.sh`（调用 infra 仓的 `ts-acl-apply`） |
+| tailnet tag 收敛 | ✅ 声明式 | 节点重建后：`link-seek/tailnet` 的 `delete-device.yml` 清离线旧条目，再 `tailnet.yml action=apply` 由 Terraform `tailscale_device_tags` 收敛（不再手动 retag） |
 | Kyverno reports | ✅ 已稳定 | 网络/DNS 故障修复后 0 重启；如再抖可缩容该 controller |
 | 单节点调度 | ✅ 已声明 | `KubeNodeConfig.taints: {}`，不再依赖手工 `kubectl taint` |
 | CP node IP | ✅ 已声明 | `KubeNodeConfig.nodeIP.validSubnets: 192.168.1.0/24`，不再依赖 tailnet 地址 |

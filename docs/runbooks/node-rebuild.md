@@ -26,8 +26,11 @@ SOPS_AGE_KEY_FILE=/path/to/age.key ./talos/scripts/gen-configs.sh
 # a) OCI IP 变了：同步华为 SG 规则 + worker 的 KubeSpan 端点
 HUAWEI_SG_AK=... HUAWEI_SG_SK=... talos/scripts/sync-oci-endpoint.sh
 
-# b) tailnet 设备重新打 tag:oci
-talos/scripts/retag-tailnet.sh talos-poc-worker
+# b) tailnet tag 收敛（声明式，不再手动 retag）
+#    先删同名 offline 旧设备（provider 的 device data source 按 hostname 取第一台，
+#    旧条目不清会打到旧设备），再 dispatch apply 让 Terraform 把 tag 打到新节点。
+gh workflow run delete-device.yml --repo link-seek/tailnet -f ip=<旧设备 tailnet IP> -f confirm=yes
+gh workflow run tailnet.yml --repo link-seek/tailnet -f action=apply
 ```
 
 ## 4. 验证

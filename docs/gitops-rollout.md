@@ -84,6 +84,6 @@ recovered namespaces: default / flux-system / kube-system / poc-demo
 | Terraform plan 噪声 | 华为/OCI 均 **0 add / 0 change / 0 destroy** |
 | Flannel MTU | `addons/flannel-mtu` 走 Flux 纳管（Talos 无 MTU 字段） |
 | OCI IP 变化 | `talos/scripts/sync-oci-endpoint.sh`（dry-run 实测通过） |
-| 节点重建 | `talos/scripts/retag-tailnet.sh`（实测触发 infra 工作流 success）+ `docs/runbooks/node-rebuild.md` |
+| 节点重建 | `link-seek/tailnet`：先 `delete-device.yml` 清 offline 旧条目，再 `tailnet.yml action=apply` 收敛 tag + `docs/runbooks/node-rebuild.md` |
 | 限制清单 | `docs/known-limitations.md` |
 | server/agent | README 增加对照表 |

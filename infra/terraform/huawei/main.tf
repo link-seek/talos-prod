@@ -1,7 +1,7 @@
 # 华为云资源纳管（import 现有，不改动现状）。
 # 只覆盖 POC 里「手工敲过、重建会丢」的资源：VPC / 安全组 / KubeSpan 入站规则。
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.17.0"
   required_providers {
     huaweicloud = {
       source = "huaweicloud/huaweicloud"

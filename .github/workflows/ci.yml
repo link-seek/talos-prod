@@ -1,0 +1,90 @@
+name: ci
+
+# 唯一 CI 门禁（ruleset protect-main 必过 context = `ci`）。
+# 单 job 串行（快 → 慢，全跑约 2 分钟）：
+#   1) 静态检查：agent 单测 + nodes.yaml schema + eval selftest + actionlint（原 policy-check）
+#   2) Terraform 静态校验：fmt + init -backend=false + validate（原 tf-validate，huawei/oci）
+#   3) Talos 配置生成链：SOPS 解密 → gen-configs → talosctl validate --strict（原 talos-config-check）
+# 手动 Terraform plan 报告仍走 tf-plan.yml（诊断，不是门禁）。
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+      OUT_DIR: out
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---- 1) 静态检查 ----
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pyyaml
+        run: pip install --quiet pyyaml
+      - name: agent unit tests
+        run: python3 -m unittest discover -s agent/tests -v
+      - name: nodes schema
+        run: python3 talos/check_nodes.py
+      - name: eval selftest
+        run: python3 agent/eval/eval.py --selftest
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" \
+            -o /tmp/actionlint.tgz
+          tar xzf /tmp/actionlint.tgz -C /tmp actionlint
+          /tmp/actionlint -color .github/workflows/*.yml
+
+      # ---- 2) Terraform 静态校验 ----
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+      - name: terraform fmt + validate (huawei, oci)
+        run: |
+          set -euo pipefail
+          for d in infra/terraform/huawei infra/terraform/oci; do
+            echo "== $d"
+            terraform -chdir="$d" fmt -check -diff || echo "WARN: $d 存在 fmt 差异（不阻塞，validate 为准）"
+            terraform -chdir="$d" init -backend=false -input=false
+            terraform -chdir="$d" validate
+          done
+
+      # ---- 3) Talos 配置生成/校验 ----
+      - name: install talosctl + sops
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          talosctl version --client | head -3
+          curl -fsSL "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64" -o /usr/local/bin/sops
+          chmod +x /usr/local/bin/sops
+          sops --version
+      - name: decrypt + generate + validate
+        run: |
+          set -euo pipefail
+          [ -n "${SOPS_AGE_KEY:-}" ] || { echo "FAIL: 缺 SOPS_AGE_KEY"; exit 1; }
+          printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
+          export SOPS_AGE_KEY_FILE=/tmp/age.key
+          ./talos/scripts/gen-configs.sh
+      - name: talos config summary
+        run: |
+          set -euo pipefail
+          for f in out/*.yaml; do
+            [ "$(basename "$f")" = "secrets.yaml" ] && continue
+            echo "== $f"
+            talosctl validate --config "$f" --mode metal --strict
+          done
+          echo
+          echo "== talosconfig roles"
+          talosctl --talosconfig out/talosconfig config info

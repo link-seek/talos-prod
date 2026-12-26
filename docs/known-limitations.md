@@ -6,7 +6,7 @@
 | 持久存储 | ❌ 未做 | 没有 StorageClass/CSI，有状态业务不能上。需要 Longhorn（`iscsi-tools`/`util-linux` 扩展）或云盘 CSI |
 | 跨云链路 | ⚠️ 10–20% 丢包 | 公网 UDP 跨境质量；要稳定需 VPN/专线，或回 L0 让 tailnet 兜底 |
 | ARM worker | ✅ 已加固 | 镜像含 tailscale 扩展、每台独立 key、KubeSpan 端点按节点；当前 `arm64:NoSchedule` 当容量储备 |
-| Talos CI | ✅ 已配 | `TS_API_KEY`/`TALOSCONFIG_B64` 已配；`render --base` 仍需 base config secret |
+| Talos CI | ✅ 已配 | `TS_OAUTH_CREDENTIALS`（`link-seek/tailnet@main` 入网）/`TALOSCONFIG_B64` 已配；`render --base` 仍需 base config secret |
 | Flannel MTU | ✅ 已纳管 | `addons/flannel-mtu` 由 Flux 管 `kube-flannel-cfg`（MTU=1200），Talos 重建后自动纠偏 |
 | OCI 公网 IP | ✅ 已验证 | 实例重建后 IP 变：`talos/scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
 | tailnet tag 收敛 | ✅ 声明式 | 节点重建后：`link-seek/tailnet` 的 `delete-device.yml` 清离线旧条目，再 `tailnet.yml action=apply` 由 Terraform `tailscale_device_tags` 收敛（不再手动 retag） |

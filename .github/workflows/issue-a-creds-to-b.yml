@@ -8,13 +8,13 @@ on:
       cp_hosts:
         description: "B 控制面候选 HostName（逗号分隔，逐个探活 6443）"
         type: string
-        default: "mesh-hw-69,ops-hw-cn9-cp1"
+        default: "ops-hw-cn9-cp1"
         required: true
       scope:
         description: "deploy（日常/只读）| admin（救援，慎用）"
         type: choice
         options: [deploy, admin]
-        default: admin
+        default: deploy
         required: true
       ttl:
         description: "有效期（分钟，1-1440）"
@@ -43,27 +43,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: install kubectl
-        run: |
-          curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" || \
-          curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/stable/bin/linux/amd64/kubectl"
-          chmod +x /usr/local/bin/kubectl
-          kubectl version --client
-      - name: join tailnet (ephemeral)
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-ts-${{ github.run_id }}
+      - name: probe CP candidates
         env:
           CP_HOSTS: ${{ inputs.cp_hosts }}
-          TS_API_KEY: ${{ secrets.TS_API_KEY }}
         run: |
           set -euo pipefail
-          [ -n "$TS_API_KEY" ] || { echo "FAIL: TS_API_KEY 缺失"; exit 1; }
-          curl -fsSL https://tailscale.com/install.sh | sh
-          CLEAN="$(printf '%s' "$TS_API_KEY" | tr -d '[:space:]')"
-          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $CLEAN" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
-          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
-          echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-ts-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
           tailscale status --json > /tmp/ts.json
-          python3 <<'PYEOF_INNER'
+          python3 - <<'PYEOF_INNER'
           import json, os, subprocess
           d = json.load(open('/tmp/ts.json'))
           wants = [w.strip() for w in os.environ.get('CP_HOSTS', '').split(',') if w.strip()]
@@ -76,11 +68,14 @@ jobs:
           for w in wants:
               ip = by_host.get(w, '')
               if not ip:
-                  print('candidate missing:', w); continue
+                  print('candidate missing:', w)
+                  continue
               r = subprocess.run(['curl', '-sk', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '8', 'https://%s:6443/healthz' % ip], capture_output=True, text=True)
               print('probe', w, ip, '->', (r.stdout or '000'))
               if (r.stdout or '000') != '000':
-                  winner = ip; print('selected:', w, ip); break
+                  winner = ip
+                  print('selected:', w, ip)
+                  break
           open('/tmp/cpip.txt', 'w').write(winner)
           PYEOF_INNER
           [ -s /tmp/cpip.txt ] || { echo "FAIL: 候选节点 6443 均不通"; exit 1; }

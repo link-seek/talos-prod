@@ -1,0 +1,34 @@
+name: Talos tools
+description: 安装节点工具：Python3.12+pyyaml、talosctl（版本读 talos/version）、sops v3.13.3、kubectl v1.37.3（与集群 1.37.1 对齐）
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: install pyyaml
+      shell: bash
+      run: python3 -m pip install --quiet pyyaml
+    - name: install talosctl
+      shell: bash
+      run: |
+        set -euo pipefail
+        V="$(cat talos/version)"
+        curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+        chmod +x /usr/local/bin/talosctl
+        talosctl version --client | head -3
+    - name: install sops
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl -fsSL "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64" -o /usr/local/bin/sops
+        chmod +x /usr/local/bin/sops
+        sops --version
+    - name: install kubectl
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl -fsSL "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl
+        chmod +x /usr/local/bin/kubectl
+        kubectl version --client

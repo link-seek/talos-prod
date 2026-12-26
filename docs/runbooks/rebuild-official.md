@@ -1,6 +1,6 @@
 > ⚠️ **节点层专用**：应用层已迁 `k8s-platform`，`talos-rebuild.yml` 已删除。
 > 集群重建请以 `k8s-platform/clusters/prod` 的 Flux 链为准；本文只保留节点层拆建
-> （`talos-teardown.yml` + 手工 bootstrap）步骤供参考。
+> （`talos-leave.yml scope=cluster` + 手工 bootstrap）步骤供参考。
 
 # Talos POC 原地拆建（官方链路）
 
@@ -22,7 +22,7 @@
 
 ## 顺序
 
-- 提交 1 `talos-teardown.yml`：stage + 擦 EPHEMERAL + 清旧 tailnet 设备
+- 提交 1 `talos-leave.yml`（`scope=cluster`，`dry_run=true` 先看计划；真执行 `dry_run=false` + `confirm=TEARDOWN-CLUSTER` + `nodes-prod` 审批）：stage + 擦 EPHEMERAL；摘要会打印旧 tailnet 设备的 `delete-device` 命令（`link-seek/tailnet`）
 - 提交 2 CP `talosctl bootstrap`（手工，或由 k8s-platform 的重建流程驱动）→ `talosctl health`
 - 提交 3 应用层：Flux 从 `k8s-platform/clusters/prod` 收敛（本仓不再提供 rebuild workflow）
 

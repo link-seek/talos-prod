@@ -1,0 +1,309 @@
+name: talos-leave
+
+# 生命周期·出网（从集群摘除；tailnet 设备删除由 link-seek/tailnet 的 delete-device.yml 负责）：
+#   scope=node    ：单节点退役（[CP] etcd 快照 → etcd leave/remove-member → drain → delete node → reset 擦 EPHEMERAL,STATE）
+#   scope=cluster ：整集群拆空（全节点 staged 新配置 + 擦 EPHEMERAL；重建见 docs/runbooks/rebuild-official.md）
+# 闸门：dry_run 默认 true（只打印计划，只读、不过审批）；真执行需 environment nodes-prod + confirm 精确文本。
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "node（单节点退役）| cluster（整集群拆空）"
+        type: choice
+        options: [node, cluster]
+        default: node
+        required: true
+      node:
+        description: "scope=node：节点名（talos/nodes.yaml）"
+        type: string
+        default: ""
+      confirm:
+        description: "node: REMOVE-<node>；cluster: TEARDOWN-CLUSTER"
+        type: string
+        default: ""
+      dry_run:
+        description: "true=只打印计划（只读，不过审批）"
+        type: boolean
+        default: true
+      drain:
+        description: "scope=node：先 kubectl drain"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talos-leave
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: plan（只读，打印将执行步骤）
+        env:
+          SCOPE: ${{ inputs.scope }}
+          NODE: ${{ inputs.node }}
+          DRAIN: ${{ inputs.drain }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys, yaml
+          scope = os.environ["SCOPE"]
+          node = os.environ["NODE"]
+          drain = str(os.environ["DRAIN"]).lower() == "true"
+          nodes = yaml.safe_load(open("talos/nodes.yaml"))["nodes"]
+          names = [n["name"] for n in nodes]
+          cps = [n["name"] for n in nodes if n["role"] == "controlplane"]
+          if scope == "node":
+              if node not in names:
+                  sys.exit(f"FAIL: 未知节点 {node!r}（可选：{', '.join(names)}）")
+              role = next(n["role"] for n in nodes if n["name"] == node)
+              if role == "controlplane" and len(cps) <= 1:
+                  sys.exit("FAIL: 不能删除最后一个 controlplane")
+              print(f"[PLAN] scope=node node={node} role={role}")
+              print("  1) [CP] 目标节点 etcd snapshot → 上传 artifact")
+              if role == "controlplane":
+                  print("  2) [CP] talosctl etcd leave（失败兜底：其他 CP 上 etcd remove-member <id>）")
+              if drain:
+                  print("  3) kubectl drain " + node + " --ignore-daemonsets --delete-emptydir-data --timeout=5m")
+              print("  4) kubectl delete node " + node)
+              print("  5) talosctl reset --graceful=false --reboot --system-labels-to-wipe EPHEMERAL,STATE")
+              print("  真执行：dry_run=false + confirm=REMOVE-" + node + " + environment nodes-prod 审批")
+              print("  之后：等设备离线 → gh workflow run delete-device.yml --repo link-seek/tailnet -f ip=<旧 tailnet IP> -f confirm=yes")
+              print("        PR 删 talos/nodes.yaml 条目、talos/patches/nodes/" + node + ".yaml、link-seek/tailnet terraform/device_tags.tf 条目")
+          elif scope == "cluster":
+              order = [n["name"] for n in sorted(nodes, key=lambda n: 0 if n["role"] == "worker" else 1)]
+              print(f"[PLAN] scope=cluster nodes={len(names)}（workers 先、CP 后：{', '.join(order)}）")
+              print("  1) gen-configs → 逐台 apply-config --mode=staged → reset 擦 EPHEMERAL --reboot")
+              print("  2) 按 nodes.yaml 的 tailscale_hostname 等全部回 tailnet → 用新 talosconfig 验证 CP")
+              print("  3) 摘要打印旧设备 delete-device 命令；重建：CP talosctl bootstrap + k8s-platform/clusters/prod Flux")
+              print("  真执行：dry_run=false + confirm=TEARDOWN-CLUSTER + environment nodes-prod 审批")
+          else:
+              sys.exit(f"FAIL: 未知 scope {scope}")
+          PY
+
+  apply:
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: nodes-prod
+    env:
+      SCOPE: ${{ inputs.scope }}
+      NODE: ${{ inputs.node }}
+      CONFIRM: ${{ inputs.confirm }}
+      TALOSCONFIG: /home/runner/.talos/config
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+      OUT_DIR: out
+    steps:
+      - uses: actions/checkout@v4
+      - name: 闸门（scope / confirm / 节点合法性）
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys, yaml
+          scope = os.environ["SCOPE"]
+          node = os.environ["NODE"]
+          confirm = os.environ["CONFIRM"]
+          nodes = yaml.safe_load(open("talos/nodes.yaml"))["nodes"]
+          names = [n["name"] for n in nodes]
+          cps = [n["name"] for n in nodes if n["role"] == "controlplane"]
+          if scope == "node":
+              if node not in names:
+                  sys.exit(f"FAIL: 未知节点 {node!r}（可选：{', '.join(names)}）")
+              role = next(n["role"] for n in nodes if n["name"] == node)
+              if role == "controlplane" and len(cps) <= 1:
+                  sys.exit("FAIL: 不能删除最后一个 controlplane")
+              if confirm != f"REMOVE-{node}":
+                  sys.exit(f"FAIL: confirm 必须为 REMOVE-{node}")
+          elif scope == "cluster":
+              if confirm != "TEARDOWN-CLUSTER":
+                  sys.exit("FAIL: confirm 必须为 TEARDOWN-CLUSTER")
+          else:
+              sys.exit(f"FAIL: 未知 scope {scope}")
+          print(f"gate ok: scope={scope} node={node or '-'}")
+          PY
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-leave-${{ github.run_id }}
+      - name: restore talosconfig
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+
+      # ---------------- scope=node ----------------
+      - name: node·准备（kubeconfig / 操作 CP）
+        id: prep
+        if: inputs.scope == 'node'
+        run: |
+          set -euo pipefail
+          EP="$(python3 talos/scripts/talnet-ip.py "$NODE")"
+          ROLE="$(python3 -c 'import os,yaml;print([x["role"] for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["name"]==os.environ["NODE"]][0])')"
+          OPER_CP="$(python3 -c 'import os,yaml;print(next(n["name"] for n in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if n["role"]=="controlplane" and n["name"]!=os.environ["NODE"]))')"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py "$OPER_CP")"
+          echo "target_ep=$EP" >> "$GITHUB_OUTPUT"
+          echo "role=$ROLE" >> "$GITHUB_OUTPUT"
+          echo "cp_ep=$CP_EP" >> "$GITHUB_OUTPUT"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
+          chmod 600 /tmp/admin.kubeconfig
+          echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
+          echo "target=$NODE role=$ROLE target_ep=$EP operator_cp=$OPER_CP($CP_EP)"
+
+      - name: node·etcd 快照（controlplane）
+        if: inputs.scope == 'node' && steps.prep.outputs.role == 'controlplane'
+        run: |
+          set -euo pipefail
+          SNAP="/tmp/etcd-${NODE}-$(date +%Y%m%d-%H%M%S).db"
+          talosctl -e "${{ steps.prep.outputs.target_ep }}" -n "${{ steps.prep.outputs.target_ep }}" etcd snapshot "$SNAP"
+          ls -lh "$SNAP"
+
+      - name: node·etcd 离群（controlplane；优先 graceful leave，兜底 remove-member）
+        if: inputs.scope == 'node' && steps.prep.outputs.role == 'controlplane'
+        run: |
+          set -euo pipefail
+          EP="${{ steps.prep.outputs.target_ep }}"
+          CP="${{ steps.prep.outputs.cp_ep }}"
+          if ! talosctl -e "$EP" -n "$EP" etcd leave; then
+            echo "WARN: etcd leave 失败，改为从其他 CP remove-member"
+          fi
+          MEMBERS="$(talosctl -e "$CP" -n "$CP" etcd members)"
+          echo "$MEMBERS"
+          if awk -v n="$NODE" 'NR>1 && $3==n {found=1} END{exit !found}' <<<"$MEMBERS"; then
+            MID="$(awk -v n="$NODE" 'NR>1 && $3==n {print $2; exit}' <<<"$MEMBERS")"
+            echo "member $MID ($NODE) 仍在列表，remove-member"
+            talosctl -e "$CP" -n "$CP" etcd remove-member "$MID"
+            talosctl -e "$CP" -n "$CP" etcd members
+          else
+            echo "member $NODE 已离开 etcd"
+          fi
+
+      - name: node·drain（kubectl）
+        if: inputs.scope == 'node' && inputs.drain == true
+        run: |
+          set -euo pipefail
+          kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=5m
+
+      - name: node·delete node
+        if: inputs.scope == 'node'
+        run: |
+          set -euo pipefail
+          kubectl delete node "$NODE" --ignore-not-found
+
+      - name: node·reset（擦 EPHEMERAL,STATE）
+        if: inputs.scope == 'node'
+        run: |
+          set -euo pipefail
+          talosctl -e "${{ steps.prep.outputs.target_ep }}" -n "${{ steps.prep.outputs.target_ep }}" \
+            reset --graceful=false --reboot --wait=false --system-labels-to-wipe EPHEMERAL,STATE \
+            || echo "WARN: reset 返回非零（节点可能已重启/离线）"
+          echo "reset dispatched to $NODE (${{ steps.prep.outputs.target_ep }})"
+
+      - name: node·摘要
+        if: inputs.scope == 'node'
+        run: |
+          {
+            echo "## 单节点退役已执行：$NODE"
+            echo
+            echo "- 旧 tailnet IP（reset 前解析）：\`${{ steps.prep.outputs.target_ep }}\`"
+            echo "- 等设备离线后删 tailnet 设备：\`gh workflow run delete-device.yml --repo link-seek/tailnet -f ip=${{ steps.prep.outputs.target_ep }} -f confirm=yes\`"
+            echo "- 提交 PR 清理：\`talos/nodes.yaml\` 的 $NODE 条目、\`talos/patches/nodes/$NODE.yaml\`、\`link-seek/tailnet\` 的 \`terraform/device_tags.tf\` 条目"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # ---------------- scope=cluster ----------------
+      - name: cluster·生成配置
+        if: inputs.scope == 'cluster'
+        run: |
+          set -euo pipefail
+          printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
+          export SOPS_AGE_KEY_FILE=/tmp/age.key
+          ./talos/scripts/gen-configs.sh
+
+      - name: cluster·记录旧 tailnet IP（reset 前）
+        if: inputs.scope == 'cluster'
+        run: |
+          set -euo pipefail
+          : > /tmp/old-devices.tsv
+          for name in $(python3 -c 'import yaml;print(" ".join(n["name"] for n in yaml.safe_load(open("talos/nodes.yaml"))["nodes"]))'); do
+            ep="$(python3 talos/scripts/talnet-ip.py "$name" 2>/dev/null || true)"
+            printf '%s\t%s\n' "$name" "$ep" >> /tmp/old-devices.tsv
+          done
+          cat /tmp/old-devices.tsv
+
+      - name: cluster·staged + 擦 EPHEMERAL（逐台）
+        if: inputs.scope == 'cluster'
+        run: |
+          set -euo pipefail
+          for name in $(python3 -c 'import yaml;n=yaml.safe_load(open("talos/nodes.yaml"))["nodes"];print(" ".join(x["name"] for x in sorted(n,key=lambda x:0 if x["role"]=="worker" else 1)))'); do
+            ep="$(python3 talos/scripts/talnet-ip.py "$name")"
+            echo "== stage $name ($ep) =="
+            talosctl -e "$ep" -n "$ep" apply-config --mode=staged --file "out/$name.yaml"
+            echo "== reset EPHEMERAL $name =="
+            talosctl -e "$ep" -n "$ep" reset --graceful=false --reboot --wait=false --system-labels-to-wipe EPHEMERAL || echo "WARN: $name reset 返回非零（可能已离线）"
+          done
+
+      - name: cluster·等全部回 tailnet（动态 hostname）
+        if: inputs.scope == 'cluster'
+        run: |
+          set -euo pipefail
+          HOSTS="$(python3 -c 'import yaml;print(" ".join(n["tailscale_hostname"] for n in yaml.safe_load(open("talos/nodes.yaml"))["nodes"]))')"
+          EXPECT="$(wc -w <<<"$HOSTS")"
+          for i in $(seq 1 40); do
+            sleep 15
+            GOT="$(HOSTS="$HOSTS" python3 -c 'import json,os,subprocess;d=json.loads(subprocess.check_output(["tailscale","status","--json"]));have={d.get("Self",{}).get("HostName","")}|{p.get("HostName","") for p in (d.get("Peer") or {}).values()};print(len(set(os.environ["HOSTS"].split())&have))' 2>/dev/null || echo 0)"
+            echo "wait $i: tailnet nodes $GOT/$EXPECT"
+            [ "$GOT" -ge "$EXPECT" ] && break
+          done
+
+      - name: cluster·验证新配置已生效（CP）
+        if: inputs.scope == 'cluster'
+        run: |
+          set -euo pipefail
+          verified=false
+          for i in $(seq 1 40); do
+            sleep 15
+            CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76 2>/dev/null || echo '')"
+            if [ -n "$CP" ] && talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 get machineconfig >/dev/null 2>&1; then
+              echo "new config active on CP (endpoint $CP, node 192.168.1.76)"
+              verified=true
+              break
+            fi
+            echo "wait $i: new config not active yet (endpoint ${CP:-none})"
+          done
+          [ "$verified" = true ] || { echo "FAIL: 10 分钟内未能验证新配置"; exit 1; }
+
+      - name: cluster·摘要（旧设备清理 + 重建下一步）
+        if: inputs.scope == 'cluster'
+        run: |
+          set -euo pipefail
+          {
+            echo "## 整集群拆空完成"
+            echo
+            echo "- 全部节点已 stage 新配置 + 擦 EPHEMERAL（BOOT/实例/EIP 保留）"
+            echo "- 旧 tailnet 设备（等离线后逐个删）："
+            while IFS=$'\t' read -r name ep; do
+              if [ -n "$ep" ]; then
+                echo "  - $name $ep : \`gh workflow run delete-device.yml --repo link-seek/tailnet -f ip=$ep -f confirm=yes\`"
+              fi
+            done < /tmp/old-devices.tsv
+            echo "- 重建下一步：1) CP \`talosctl --talosconfig <out/talosconfig> -e <cp> -n <cp> bootstrap\` 2) \`k8s-platform/clusters/prod\` Flux 收敛（见 docs/runbooks/rebuild-official.md）"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: cluster·上传旧设备清单
+        if: always() && inputs.scope == 'cluster'
+        uses: actions/upload-artifact@v4
+        with:
+          name: old-tailnet-devices-${{ github.run_id }}
+          path: /tmp/old-devices.tsv
+          if-no-files-found: ignore
+          retention-days: 30

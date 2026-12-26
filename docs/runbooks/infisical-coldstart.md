@@ -16,7 +16,7 @@
 | 同上 | `INFISICAL_ADMIN_PASSWORD`（不存在时 bootstrap 会生成并回写）|
 | 同上 | `INFISICAL_WRITE_BATCH`（值声明，用于 `restore`）|
 | repo variable | `INFISICAL_ADMIN_EMAIL`、`INFISICAL_ORG_ID` |
-| 仓库 secret | `TALOSCONFIG_B64`、`TS_API_KEY`、`BOOTSTRAP_GH_TOKEN || AGENT_GITHUB_TOKEN`（能写 environment secret）|
+| 仓库 secret | `TALOSCONFIG_B64`、`TS_OAUTH_CREDENTIALS`（入网用，`link-seek/tailnet@main`）、`BOOTSTRAP_GH_TOKEN || AGENT_GITHUB_TOKEN`（能写 environment secret）|
 | 集群 | Flux 已同步 `infisical` ns（Infisical、postgres、redis 已创建；缺根材料时 Pod 会 CreateContainerConfigError，正常）|
 
 ## 一次跑完（推荐）

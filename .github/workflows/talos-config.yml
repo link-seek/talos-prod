@@ -1,0 +1,166 @@
+name: talos-config
+
+# 生命周期·配置收敛（唯一“git 配置 → 节点”通道）：
+#   action=dry-run：只读（不过审批）；逐台 apply-config --dry-run 比对现状
+#   action=apply  ：environment nodes-prod 审批；逐台下发（try/staged）→ CP health
+# 入网（CI 进 tailnet）调 link-seek/tailnet@main；节点进 tailnet 由 Talos 配置自带。
+on:
+  workflow_dispatch:
+    inputs:
+      node:
+        description: "all 或 talos/nodes.yaml 里的节点名"
+        required: true
+        default: "all"
+      action:
+        description: "dry-run（只读）/ apply（下发）"
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
+      apply_mode:
+        description: "apply 模式：try（5 分钟不健康自动回滚）| staged"
+        type: choice
+        options: [try, staged]
+        default: try
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talos-config
+  cancel-in-progress: false
+
+env:
+  TALOSCONFIG: /home/runner/.talos/config
+  SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+  OUT_DIR: out
+
+jobs:
+  dry-run:
+    if: inputs.action == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE: ${{ inputs.node }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-config-dry-${{ github.run_id }}
+      - name: restore talosconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: generate configs
+        run: |
+          set -euo pipefail
+          printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
+          export SOPS_AGE_KEY_FILE=/tmp/age.key
+          ./talos/scripts/gen-configs.sh
+      - name: select nodes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/nodes.txt
+          import os, sys, yaml
+          sel = os.environ["NODE"]
+          names = [n["name"] for n in yaml.safe_load(open("talos/nodes.yaml"))["nodes"]]
+          if sel == "all":
+              picked = names
+          elif sel in names:
+              picked = [sel]
+          else:
+              sys.exit(f"FAIL: 未知节点 {sel}（可选：all 或 {', '.join(names)}）")
+          print("\n".join(picked))
+          PY
+          echo "targets: $(tr '\n' ' ' < /tmp/nodes.txt)"
+      - name: dry-run (per node)
+        run: |
+          set -euo pipefail
+          rc=0
+          while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            ep="$(python3 talos/scripts/talnet-ip.py "$n")" || { echo "FAIL: $n 不在 tailnet 或不可解析"; rc=1; continue; }
+            out="$(talosctl -e "$ep" -n "$ep" apply-config --dry-run --file "out/$n.yaml" 2>&1 || true)"
+            if grep -q "No changes" <<<"$out"; then
+              echo "OK   $n ($ep) No changes"
+            else
+              echo "DIFF $n ($ep)"
+              echo "$out" | head -30
+            fi
+          done < /tmp/nodes.txt
+          exit "$rc"
+
+  apply:
+    if: inputs.action == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: nodes-prod
+    env:
+      NODE: ${{ inputs.node }}
+      APPLY_MODE: ${{ inputs.apply_mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-config-apply-${{ github.run_id }}
+      - name: restore talosconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: generate configs
+        run: |
+          set -euo pipefail
+          printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
+          export SOPS_AGE_KEY_FILE=/tmp/age.key
+          ./talos/scripts/gen-configs.sh
+      - name: select nodes
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/nodes.txt
+          import os, sys, yaml
+          sel = os.environ["NODE"]
+          names = [n["name"] for n in yaml.safe_load(open("talos/nodes.yaml"))["nodes"]]
+          if sel == "all":
+              picked = names
+          elif sel in names:
+              picked = [sel]
+          else:
+              sys.exit(f"FAIL: 未知节点 {sel}（可选：all 或 {', '.join(names)}）")
+          print("\n".join(picked))
+          PY
+          echo "targets: $(tr '\n' ' ' < /tmp/nodes.txt)"
+      - name: precheck reachability
+        run: |
+          set -euo pipefail
+          while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            ep="$(python3 talos/scripts/talnet-ip.py "$n")" || { echo "FAIL: $n 不在 tailnet"; exit 1; }
+            echo "OK $n -> $ep"
+          done < /tmp/nodes.txt
+      - name: apply (per node)
+        run: |
+          set -euo pipefail
+          while IFS= read -r n; do
+            [ -n "$n" ] || continue
+            ep="$(python3 talos/scripts/talnet-ip.py "$n")"
+            echo "== apply $n ($ep) mode=$APPLY_MODE =="
+            talosctl -e "$ep" -n "$ep" apply-config --file "out/$n.yaml" --mode "$APPLY_MODE" --timeout 5m
+          done < /tmp/nodes.txt
+      - name: health (CP)
+        run: |
+          set -euo pipefail
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" health --wait-timeout 5m

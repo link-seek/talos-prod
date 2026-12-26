@@ -4,11 +4,11 @@
 
 | 层 | 真源仓 | 内容 |
 |---|---|---|
-| 机器层（本仓） | `link-seek/talos-prod` | 节点声明、machine config、升级/灾备、break-glass、AI triage |
+| 机器层（本仓） | `link-seek/talos-prod` | 节点声明、machine config、配置收敛/升级/退役、灾备、break-glass |
 | 平台与交付层 | `link-seek/k8s-platform` | Flux 根、addon、应用 catalog（Go/ERPNext/Cognee 各自由独立仓发布） |
 | ops 集群（B） | `link-seek/talos-ops` | 冷备维护台，正常运维不依赖 |
 
-**边界**：应用 Deployment/Service 一律不进本仓；节点层变更只走 `talos-apply` / `talos-upgrade` 等带审批门的 workflow，不手工改线上节点。
+**边界**：应用 Deployment/Service 一律不进本仓；节点层变更只走 [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md) 里的三条生命周期 workflow（`talos-config` / `talos-upgrade` / `talos-leave`），不手工改线上节点。
 
 ## 集群现状（2026-12）
 
@@ -44,22 +44,29 @@ docs/                  架构、runbook、按日期归档的交付记录
 
 ## 工作流入口
 
-### 节点配置与升级（只通过 workflow 动节点）
+### 生命周期三流程（详见 [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md)）
 
 | workflow | 用途 | 安全门 |
 |---|---|---|
-| `talos-verify.yml` | 全节点配置漂移 dry-run；缺设备时报 `INCOMPLETE` 而不是整条失败 | 只读，定时 + 手动 |
-| `talos-apply.yml` | 单节点应用完整配置 | `nodes-prod` 人工批准；默认 dry-run，`try` 模式自带回滚 |
-| `talos-upgrade.yml` | 逐台升级 Talos | 每台升级前 etcd 快照，`max-parallel=1`，逐台人工批准，失败即停 |
-| `talos-node-stats.yml` | 节点只读采集（CPU/内存/load） | 只读 |
-| `build-talos-oci-image.yml` | 构建带 tailscale/iscsi 扩展的 Talos 安装镜像 | 手动 |
+| `talos-config.yml` | 配置收敛：`dry-run`（只读）/ `apply`（`try`/`staged`），单节点或 `all` | `apply` 走 `nodes-prod` 审批；`dry-run` 不过审批 |
+| `talos-upgrade.yml` | 逐台升级 Talos（CP 前 etcd 快照 → upgrade → health） | `max-parallel=1` + 逐台 `nodes-prod` 审批，失败即停 |
+| `talos-leave.yml` | 出网：`scope=node` 单节点退役；`scope=cluster` 整集群拆空 | `dry_run` 默认 `true`（只读）；真执行 `nodes-prod` 审批 + 精确 confirm |
+
+入网（CI runner 进 tailnet）调 `link-seek/tailnet@main`（官方 `tailscale/github-action`，ephemeral）；tailnet 设备删除走 `link-seek/tailnet` 的 `delete-device.yml`，不在本仓。
+
+### 只读检查 / 观测 / 入网材料
+
+| workflow | 用途 | 说明 |
+|---|---|---|
+| `talos-verify.yml` | 全节点配置漂移 dry-run；缺设备报 `INCOMPLETE` | 只读，每 6h + 手动 |
+| `talos-node-stats.yml` | 节点 CPU/内存/load 采样 | 只读（`TALOS_READER_CONFIG_B64`） |
+| `build-talos-oci-image.yml` | 构建带 tailscale/iscsi 扩展的 OCI ARM64 安装镜像 | 手动，入网材料 |
 
 ### 灾备与 break-glass
 
 | workflow | 用途 |
 |---|---|
 | `restore-drill.yml` | 从备份重建节点的演练 |
-| `talos-teardown.yml` | 拆除/重建前清理（破坏性，人工批准） |
 | `grant-peer-access.yml` | 在 A 内现签 scoped admin（默认 2h、删 SA 即失效） |
 | `issue-a-creds-to-b.yml` | 向 ops 签发临时凭据（对外授权） |
 
@@ -108,15 +115,21 @@ kubectl get nodes -o wide
 kubectl -n flux-system get kustomizations
 kubectl get validatingpolicies
 
-# 节点漂移（GitHub Actions，不在节点上手工跑）
+# 节点漂移（只读）
 gh workflow run talos-verify.yml --repo link-seek/talos-prod
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=all -f action=dry-run
 
-# 单节点 dry-run / try apply（需 nodes-prod 审批）
-gh workflow run talos-apply.yml --repo link-seek/talos-prod -f node=talos-hw41 -f mode=dry-run
+# 单节点 dry-run / apply（apply 需 nodes-prod 审批）
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=talos-hw21 -f action=dry-run
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=talos-hw21 -f action=apply -f apply_mode=try
+
+# 出网：先 dry-run 看计划，再带 confirm 真执行
+gh workflow run talos-leave.yml --repo link-seek/talos-prod -f scope=node -f node=<node> -f dry_run=true
 ```
 
 现有 runbook：
 
+- [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md)（生命周期三流程 / 入网边界 / 凭据）
 - [`docs/runbooks/a-self-breakglass.md`](docs/runbooks/a-self-breakglass.md)
 - [`docs/runbooks/node-rebuild.md`](docs/runbooks/node-rebuild.md)
 - [`docs/runbooks/rebuild-official.md`](docs/runbooks/rebuild-official.md)（节点层拆建；建集群走 `k8s-platform/clusters/prod`）

@@ -5,7 +5,7 @@
 ## 0. 前置
 
 - 新节点公网 IP（下文 `<NEW_IP>`）
-- `TS_API_KEY`（或从 `link-seek/infra` 的 `ts-mint` 签一次性 key）
+- CI 入网凭据 `TS_OAUTH_CREDENTIALS`（传 `link-seek/tailnet@main`；`link-seek/infra` 已归档，`ts-mint` 不可用）
 - 华为 SG 管理权限（`vpc:securityGroupRules:create`）
 
 ## 1. 改声明 + 生成配置
@@ -25,6 +25,10 @@ SOPS_AGE_KEY_FILE=/path/to/age.key ./talos/scripts/gen-configs.sh
 ```bash
 # a) OCI IP 变了：同步华为 SG 规则 + worker 的 KubeSpan 端点
 HUAWEI_SG_AK=... HUAWEI_SG_SK=... talos/scripts/sync-oci-endpoint.sh
+
+# 0) 新节点 tailnet 可达后：配置收敛（dry-run 看差异 → apply，需 nodes-prod 审批）
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=<node> -f action=dry-run
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=<node> -f action=apply -f apply_mode=try
 
 # b) tailnet tag 收敛（声明式，不再手动 retag）
 #    先删同名 offline 旧设备（provider 的 device data source 按 hostname 取第一台，

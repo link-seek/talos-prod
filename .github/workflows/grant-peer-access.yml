@@ -42,7 +42,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
       B_KUBECONFIG_ADMIN_B64: ${{ secrets.B_KUBECONFIG_ADMIN_B64 }}
       B_KUBECONFIG_DEPLOY_B64: ${{ secrets.B_KUBECONFIG_DEPLOY_B64 }}
@@ -53,22 +52,11 @@ jobs:
       REVOKE: ${{ inputs.revoke }}
     steps:
       - uses: actions/checkout@v4
-      - uses: azure/setup-kubectl@v4
-        with: {version: v1.33.0}
-      - name: install tools
-        run: |
-          set -euo pipefail
-          V="$(cat talos/version)"
-          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
-          chmod +x /usr/local/bin/talosctl
-          curl -fsSL https://tailscale.com/install.sh | sh
-      - name: join tailnet (ephemeral)
-        run: |
-          set -euo pipefail
-          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
-          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
-          echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-grant-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-grant-${{ github.run_id }}
       - name: resolve targets
         run: |
           set -euo pipefail

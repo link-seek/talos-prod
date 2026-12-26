@@ -1,43 +1,55 @@
 name: talos-upgrade
-# 串行升级（fail-fast）：每台升级前做 etcd 快照，任一台 health 失败立即停。
-# 生产闸门：GitHub Environment `nodes-prod` 配置 required reviewers；
-# matrix + max-parallel=1 让每台都是一个独立 deployment，逐台人工批准。
+
+# 生命周期·升级（逐台串行，fail-fast）：
+#   [CP] 先 etcd 快照（上传 artifact）→ talosctl upgrade --wait → health。
+# 生产闸门：environment nodes-prod；matrix + max-parallel=1 让每台是一个独立 deployment，逐台审批。
 on:
   workflow_dispatch:
     inputs:
       node:
-        description: "节点名或 all（all 也是逐台，失败即停）"
+        description: "all 或节点名（all 也是逐台，失败即停）"
         required: true
-        default: all
+        default: "all"
       image:
-        description: "installer 镜像（留空=按 schematic-id + version）"
+        description: "installer 镜像（留空=按 talos/schematic-id + talos/version）"
         required: false
         default: ""
+
 permissions:
   contents: read
+
 concurrency:
   group: talos-upgrade
   cancel-in-progress: false
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       nodes: ${{ steps.list.outputs.nodes }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --quiet pyyaml
       - id: list
         env:
           NODE: ${{ inputs.node }}
         run: |
           set -euo pipefail
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, yaml
+          import json, os, sys, yaml
           sel = os.environ["NODE"]
-          nodes = yaml.safe_load(open("talos/nodes.yaml"))["nodes"]
-          picked = [n["name"] for n in nodes if sel in ("all", n["name"])]
-          if not picked:
-              raise SystemExit(f"没有匹配的节点: {sel}")
-          print("nodes=" + json.dumps(picked))
+          names = [n["name"] for n in yaml.safe_load(open("talos/nodes.yaml"))["nodes"]]
+          if sel == "all":
+              picked = names
+          elif sel in names:
+              picked = [sel]
+          else:
+              sys.exit(f"FAIL: 未知节点 {sel}（可选：all 或 {', '.join(names)}）")
+          print("nodes=" + json.dumps(picked, ensure_ascii=False))
           PY
 
   upgrade:
@@ -52,55 +64,61 @@ jobs:
       matrix:
         node: ${{ fromJSON(needs.prepare.outputs.nodes) }}
     env:
-      TS_API_KEY: ${{ secrets.TS_API_KEY }}
-      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
       NODE: ${{ matrix.node }}
       IMAGE: ${{ inputs.image }}
+      TALOSCONFIG: /home/runner/.talos/config
     steps:
       - uses: actions/checkout@v4
-      - name: install talosctl
-        run: |
-          set -euo pipefail
-          V="$(cat talos/version)"
-          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
-          chmod +x /usr/local/bin/talosctl
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-upgrade-${{ github.run_id }}-${{ matrix.node }}
       - name: restore talosconfig
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
-      - name: join tailnet (ephemeral)
-        if: ${{ env.TS_API_KEY != '' }}
-        run: |
-          set -euo pipefail
-          curl -fsSL https://tailscale.com/install.sh | sh
-          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
-            -H 'Content-Type: application/json' \
-            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' \
-            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
-          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
-          echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-talosup-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
-      - name: snapshot + upgrade + health (fail-fast)
         env:
-          TALOSCONFIG: /home/runner/.talos/config
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
         run: |
           set -euo pipefail
-          EP="$(python3 talos/scripts/talnet-ip.py "$NODE")"; ROLE="$(python3 -c "import yaml;print([x['role'] for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$NODE'][0])")"
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: resolve node
+        id: meta
+        run: |
+          set -euo pipefail
+          EP="$(python3 talos/scripts/talnet-ip.py "$NODE")"
+          ROLE="$(python3 -c 'import os,yaml;print([x["role"] for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["name"]==os.environ["NODE"]][0])')"
           IMG="${IMAGE:-}"
           if [ -z "$IMG" ]; then
             IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"
           fi
-          if [ "$ROLE" = "controlplane" ]; then
-            echo "== etcd snapshot before $NODE =="
-            talosctl -e "$EP" -n "$EP" etcd snapshot "/tmp/etcd-${NODE}-$(date +%Y%m%d-%H%M%S).db"
-          fi
-          echo "== upgrading $NODE ($EP) image=$IMG =="
-          talosctl -e "$EP" -n "$EP" upgrade --image "$IMG" --wait
-          echo "== health $NODE =="
-          talosctl -e "$EP" -n "$EP" health --wait-timeout 5m
+          {
+            echo "ep=$EP"
+            echo "role=$ROLE"
+            echo "img=$IMG"
+          } >> "$GITHUB_OUTPUT"
+          echo "node=$NODE ep=$EP role=$ROLE image=$IMG"
+      - name: etcd snapshot (controlplane)
+        if: steps.meta.outputs.role == 'controlplane'
+        run: |
+          set -euo pipefail
+          SNAP="/tmp/etcd-${NODE}-$(date +%Y%m%d-%H%M%S).db"
+          talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" etcd snapshot "$SNAP"
+          ls -lh "$SNAP"
+      - name: upgrade
+        run: |
+          set -euo pipefail
+          echo "== upgrade $NODE (${{ steps.meta.outputs.ep }}) image=${{ steps.meta.outputs.img }} =="
+          talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" \
+            upgrade --image "${{ steps.meta.outputs.img }}" --wait
+      - name: health
+        run: |
+          set -euo pipefail
+          talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" health --wait-timeout 5m
           echo "== $NODE OK =="
       - name: upload etcd snapshot
-        if: always()
+        if: always() && steps.meta.outputs.role == 'controlplane'
         uses: actions/upload-artifact@v4
         with:
           name: etcd-snapshot-${{ matrix.node }}-${{ github.run_id }}

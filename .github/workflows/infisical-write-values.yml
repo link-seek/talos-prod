@@ -47,28 +47,20 @@ jobs:
             [ "$CONFIRM" = "CONFIRM" ] || { echo "FAIL: 非 dry-run 必须 confirm=CONFIRM"; exit 1; }
           fi
           echo "gate ok (dry_run=$DRY)"
-      - name: tailnet
-        env:
-          TS_API_KEY: ${{ secrets.TS_API_KEY }}
-        run: |
-          set -euo pipefail
-          curl -fsSL https://tailscale.com/install.sh | sh
-          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "${TS_API_KEY:-}" | tr -d '\r\n ')" \
-            -H 'Content-Type: application/json' \
-            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' \
-            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
-          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
-          echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-writevalues-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-writevalues-${{ github.run_id }}
       - name: kubeconfig
         env:
           TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
         run: |
           set -euo pipefail
-          V="$(cat talos/version)"
-          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
-          chmod +x /usr/local/bin/talosctl
-          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config
+          chmod 600 ~/.talos/config
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
           sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig

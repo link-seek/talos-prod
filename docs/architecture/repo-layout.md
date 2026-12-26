@@ -48,8 +48,10 @@ ops 集群在 [`link-seek/talos-ops`](https://github.com/link-seek/talos-ops)。
 - 本地自检：`./scripts/verify.sh`
 - 配置生成：`SOPS_AGE_KEY_FILE=<age.key> ./talos/scripts/gen-configs.sh`
 - 漂移检查：`talos-verify` workflow（定时 + 手动）
-- 配置应用：`talos-apply` workflow（dry-run / try，`nodes-prod` 审批）
+- 配置收敛：`talos-config` workflow（dry-run / apply，`nodes-prod` 审批）
 - 升级：`talos-upgrade` workflow（etcd 快照 + 逐台批准）
+- 出网/退役：`talos-leave` workflow（`scope=node|cluster`，默认 dry-run，真执行审批 + confirm）
+- 生命周期总览：`docs/architecture/lifecycle.md`（入网/tailnet 设备删除归 `link-seek/tailnet`）
 - 应用交付：不在本仓；`k8s-platform` 的 catalog 指向各应用仓发布的 OCI 制品，Flux 对账。
 
 ## 何时再拆/再迁

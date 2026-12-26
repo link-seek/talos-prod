@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       talos_version:
-        description: "Talos 版本（带 v）"
-        required: true
-        default: "v1.14.7"
+        description: "Talos 版本（带 v；留空=读 talos/version）"
+        required: false
+        default: ""
       arch:
         description: "架构"
         type: choice
@@ -27,10 +27,16 @@ jobs:
       OCI_CLI_KEY_FILE: /home/runner/.oci/key.pem
       BUCKET: robotwin-assets
       NAMESPACE: nr6w9ss7z1nw
-      VERSION: ${{ inputs.talos_version }}
+      VERSION_INPUT: ${{ inputs.talos_version }}
       ARCH: ${{ inputs.arch }}
     steps:
       - uses: actions/checkout@v4
+      - name: resolve version
+        run: |
+          set -euo pipefail
+          V="${VERSION_INPUT:-$(cat talos/version)}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "talos version: $V"
       - name: install tools
         run: |
           set -euo pipefail

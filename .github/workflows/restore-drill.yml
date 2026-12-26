@@ -57,7 +57,5 @@ jobs:
           etcdctl --endpoints=127.0.0.1:2379 endpoint health
           echo "== recovered namespaces =="
           etcdctl --endpoints=127.0.0.1:2379 get /registry/namespaces --prefix --keys-only | sed 's#/registry/namespaces/##' | grep -v '^$' | head -20
-          echo "== poc-demo present =="
-          etcdctl --endpoints=127.0.0.1:2379 get /registry/namespaces/poc-demo --keys-only
           echo "== total keys =="
           etcdctl --endpoints=127.0.0.1:2379 get / --prefix --keys-only | grep -c . || true

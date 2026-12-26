@@ -43,7 +43,7 @@
 ## 管理通道
 
 节点已入 tailnet（`tag:oci`），tailnet IP 由 CI 用 `talos/scripts/talnet-ip.py` 现查，不写进 nodes.yaml
-（`100.74.230.25` / `100.80.60.101`），CI（`talos-verify` / `talos-apply` / `talos-upgrade`）
+（`100.74.230.25` / `100.80.60.101`），CI（`talos-verify` / `talos-config` / `talos-upgrade`）
 即可直连 50000，不再依赖公网 50000。
 
 ## 救援通道（API 不可达时）

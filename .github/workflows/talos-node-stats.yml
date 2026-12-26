@@ -22,36 +22,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOS_READER_CONFIG_B64: ${{ secrets.TALOS_READER_CONFIG_B64 }}
       TALOSCONFIG: /home/runner/.talos/config
       NODE: ${{ inputs.node }}
       INTERVAL: ${{ inputs.interval }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
         with:
-          python-version: "3.12"
-      - name: install pyyaml
-        run: pip install --quiet pyyaml
-      - name: install talosctl
-        run: |
-          set -euo pipefail
-          V="$(cat talos/version)"
-          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
-          chmod +x /usr/local/bin/talosctl
-      - name: join tailnet (ephemeral)
-        if: ${{ env.TS_API_KEY != '' }}
-        run: |
-          set -euo pipefail
-          curl -fsSL https://tailscale.com/install.sh | sh
-          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
-            -H 'Content-Type: application/json' \
-            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' \
-            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
-          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
-          echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-talosstats-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-talosstats-${{ github.run_id }}
       - name: write read-only credentials
         run: |
           set -euo pipefail

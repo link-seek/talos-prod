@@ -93,9 +93,11 @@ jobs:
           if [ -z "$IMG" ]; then
             IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"
           fi
-          echo "ep=$EP" >> "$GITHUB_OUTPUT"
-          echo "role=$ROLE" >> "$GITHUB_OUTPUT"
-          echo "img=$IMG" >> "$GITHUB_OUTPUT"
+          {
+            echo "ep=$EP"
+            echo "role=$ROLE"
+            echo "img=$IMG"
+          } >> "$GITHUB_OUTPUT"
           echo "node=$NODE ep=$EP role=$ROLE image=$IMG"
       - name: etcd snapshot (controlplane)
         if: steps.meta.outputs.role == 'controlplane'

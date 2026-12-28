@@ -60,7 +60,8 @@ jobs:
           TO="${TO_INPUT:-$(cat "$K8S_VERSION_FILE")}"
           echo "target Kubernetes version: $TO"
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
-          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO" --dry-run
+          echo "control plane endpoint: https://$CP:6443"
+          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO" --dry-run --endpoint "https://$CP:6443"
 
   apply:
     if: ${{ !inputs.dry_run }}
@@ -105,8 +106,8 @@ jobs:
         run: |
           set -euo pipefail
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
-          echo "== upgrade-k8s -> $TO (endpoint $CP) =="
-          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO"
+          echo "== upgrade-k8s -> $TO (endpoint https://$CP:6443) =="
+          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO" --endpoint "https://$CP:6443"
       - name: health
         run: |
           set -euo pipefail

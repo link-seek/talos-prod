@@ -23,7 +23,7 @@
 ## 顺序
 
 - 提交 1 `talos-leave.yml`（`scope=cluster`，`dry_run=true` 先看计划；真执行 `dry_run=false` + `confirm=TEARDOWN-CLUSTER` + `nodes-prod` 审批）：stage + 擦 EPHEMERAL；摘要会打印旧 tailnet 设备的 `delete-device` 命令（`link-seek/tailnet`）
-- 提交 2 CP `talosctl bootstrap`（手工，或由 k8s-platform 的重建流程驱动）→ `talosctl health`
+- 提交 2 `talos-config.yml`（`action=bootstrap`，首台 CP；`confirm=BOOTSTRAP-<cp>`）→ `talosctl health`
 - 提交 3 应用层：Flux 从 `k8s-platform/clusters/prod` 收敛（本仓不再提供 rebuild workflow）
 
 ## 验收

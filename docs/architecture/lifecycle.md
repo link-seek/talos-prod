@@ -1,61 +1,54 @@
-# 节点生命周期与 workflow 分工（2026-12-26）
+# 节点生命周期与 workflow 分工（官方 without-Omni 对齐，2026-12-28）
 
-原则：**生命周期动作只有三条流程**，各自完整、可反复使用；cross-cutting 的入网/入网设备删除属于 `link-seek/tailnet`，本仓只调用。
+本仓遵循 Sidero 官方 **without-Omni** 路径：Git 存 **secrets bundle + patches**，每次用 `talosctl gen config --with-secrets … --config-patch …` 重新生成机器配置（不提交生成物），再用官方 `apply-config` / `bootstrap` / `upgrade` / `upgrade-k8s` / `reset` / `rotate-ca` 操作节点。官方对应文档：**Reproducible Machine Configuration**、**Editing Machine Configuration**、**Upgrading Talos / Kubernetes**、**CA Rotation**、**Security Checklist**、**Production Clusters**。
 
-## 三条生命周期流程
+## 官方 6 类动作 ↔ 本仓实现
 
-| workflow | 做什么 | 输入 | 闸门 |
+| # | 官方动作 | 本仓 workflow | 说明 |
 |---|---|---|---|
-| `talos-config.yml` | **配置收敛**：git（`nodes.yaml`+patches+SOPS）→ 节点配置，dry-run 或 apply | `node`（`all`/节点名）、`action`（`dry-run`/`apply`）、`apply_mode`（`try`/`staged`） | `apply` 走 env `nodes-prod` 审批；`dry-run` 只读不过审批 |
-| `talos-upgrade.yml` | **升级**：逐台串行，CP 先 etcd 快照（artifact）→ `upgrade --wait` → health | `node`、`image`（留空=按 `schematic-id` + `talos/version`） | `matrix.max-parallel=1` + env `nodes-prod` 逐台审批，失败即停 |
-| `talos-leave.yml` | **出网/退役**：`scope=node` 单节点退役（etcd 快照 → etcd leave/remove-member → drain → delete node → reset 擦 EPHEMERAL,STATE）；`scope=cluster` 整集群拆空（staged + 擦 EPHEMERAL） | `scope`、`node`、`confirm`（`REMOVE-<node>` / `TEARDOWN-CLUSTER`）、`dry_run`（默认 true）、`drain` | `dry_run=true` 只读打印计划；真执行需 env `nodes-prod` 审批 + 精确 confirm；拒绝删最后一个 CP |
+| 1 | 生成 / 复现配置 | `ci.yml`（PR 门禁）+ `talos/scripts/gen-configs.sh` | `talosctl gen config --with-secrets` + patches + `talosctl validate --strict`；单测/actionlint/TF validate 一并过；必过 context = `ci` |
+| 2 | 应用配置 / 首次引导 | `talos-config.yml` | `action=dry-run` 只读；`action=apply`（`apply_mode`：**`no-reboot` 默认 / `try`（官方语义：超时自动回退，验证后自动再用 `no-reboot` 确认）/ `staged`（只写 STATE，需自行重启）**）；`action=bootstrap`（全新集群首台 CP，`talosctl bootstrap`，用 `gen-configs` 的 `out/talosconfig`） |
+| 3 | Talos 升级 | `talos-upgrade.yml` | 官方 `talosctl upgrade`：逐台串行、`max-parallel=1`、逐台 `nodes-prod` 审批；CP 先 etcd 快照（artifact）；默认 `--talos-version`（保留节点原 factory host/schematic），可显式 `--image`；失败即停 |
+| 4 | Kubernetes 升级 | `talos-upgrade-k8s.yml` | 官方 `talosctl upgrade-k8s`：`dry_run` 默认 true 只跑 `--dry-run`；真升级审批 + `confirm=UPGRADE-K8S-<ver>` + etcd 快照 + health；目标版本真源 `talos/kubernetes-version` |
+| 5 | 出网 / 重置 | `talos-leave.yml` | `scope=node`：etcd 快照 → `etcd leave`（兜底 `remove-member`）→ drain → delete node → `reset --system-labels-to-wipe EPHEMERAL,STATE`；`scope=cluster`：全节点 staged + 擦 EPHEMERAL（DR 重建前半）。默认 `dry_run=true` |
+| 6 | CA / 客户端凭据 | **runbook** `docs/runbooks/ca-rotation.md` + 配套 `talos-ca-secrets.yml` | 官方 `talosctl rotate-ca`（极少用：怀疑泄露/撤销旧凭据/10 年），轮换后用 `talos-ca-secrets.yml` 把 live `machine.ca` 同步回 `talos/secrets.enc.yaml`（密文 artifact → PR），并更新 GitHub secrets/escrow |
 
-**出网后的收尾**（`talos-leave` 摘要会打印命令，跨仓，不在本仓执行）：
+**CA 安全护栏**：`talos-config action=apply` 在写之前比较「`gen-configs` 生成的 `machine.ca.crt`」与「live 的 `machine.ca.crt`」，不一致直接失败（防止 secrets bundle 过期/半截轮换时把旧 CA 写回集群）。
 
-```bash
-# 1) 等设备离线后删 tailnet 设备（link-seek/tailnet 唯一命令式入口）
-gh workflow run delete-device.yml --repo link-seek/tailnet -f ip=<旧 tailnet IP> -f confirm=yes
-# 2) PR 清理声明
-#    talos/nodes.yaml 条目、talos/patches/nodes/<node>.yaml、link-seek/tailnet terraform/device_tags.tf 条目
-```
+**输出脱敏**：`talos-config` / `talos-verify` 的 dry-run diff 经过 `scripts/redact-diff.sh`，`key`/`token`/`secret` 字段一律打码（官方安全清单要求限制机器配置私钥可见性）。
 
-## 入网 / tailnet（不是本仓流程）
+## 版本契约（官方 Reproducible Machine Configuration）
 
-- **CI runner 进 tailnet**：调用 `link-seek/tailnet@main`（`action.yml`，内部是官方 `tailscale/github-action@v4.4.0`：OAuth + ephemeral + `tag:github`；断线自动回收）。
-- **节点进 tailnet**：Talos 配置自带（`siderolabs/tailscale` 扩展 + SOPS 里的 auth key），属于配置的一部分，不是 workflow。
-- **tailnet 设备删**：`link-seek/tailnet` 的 `delete-device.yml`（offline-only + IP 唯一 + 审批 + 回读）。
-- **ACL / 设备 tag / 路由**：`link-seek/tailnet` 的 Terraform + `acl/policy.hujson`（PR plan、push main apply）。
+- `talos/version`：当前 **安装/升级目标** Talos 版本（`--install-image`、`talos-upgrade` 的 `--talos-version` 使用）。
+- `talos/config-contract-version`：**配置生成契约**，固定为集群最初/当前生成配置的 Talos 版本，`gen-configs.sh` 用它传 `--talos-version`。**只在明确要换配置契约时才 bump**（通常节点全部升级完成后）。
+- `talos/kubernetes-version`：当前 Kubernetes 版本（`--kubernetes-version` 与 `talos-upgrade-k8s` 目标）。K8s 升级单独走流程，不随 Talos 升级自动变。
 
-## 共享 action（`.github/actions/`）
+## 入网 / tailnet（不属于本仓流程）
 
-| action | 内容 |
-|---|---|
-| `talos-tools` | Python 3.12+pyyaml、`talosctl`（版本读 `talos/version`）、`sops v3.13.3`、`kubectl v1.37.3`；所有需要节点的 workflow 复用它 |
+- **CI runner 进 tailnet**：`uses: link-seek/tailnet@main`（官方 `tailscale/github-action`，OAuth + ephemeral + `tag:github`；断线自动回收）。
+- **节点进 tailnet**：Talos 配置自带（tailscale 扩展 + SOPS 里的 auth key），属于配置。
+- **tailnet 设备删 / ACL / tag**：`link-seek/tailnet` 的 `delete-device.yml`、Terraform、`policy.hujson`。
 
-## 明确不在生命周期三流程里的 workflow
+## 非 Talos 官方流程（各自独立，别混进生命周期）
 
 | 类别 | workflow |
 |---|---|
-| CI / 云资源 | `ci.yml`（唯一 CI 门禁：`nodes.yaml` schema + actionlint → TF validate → Talos 配置生成校验）、`tf-plan.yml`（手动诊断） |
-| 只读检查/观测 | `talos-verify.yml`（每 6h + 手动：逐台 `apply-config --dry-run` 必须 `No changes` + health）、`talos-node-stats.yml`（CPU/内存/load 采样） |
-| 入网材料 | `build-talos-oci-image.yml`（OCI ARM64 qcow2 构建/导入） |
-| 灾备 | `restore-drill.yml`（OBS etcd 快照离线恢复演练） |
+| 只读检查/观测 | `talos-verify.yml`（官方 `apply-config --dry-run` + health 的定时化）、`talos-node-stats.yml` |
+| 灾备演练 | `restore-drill.yml`（官方建议 etcd 快照异地存 + 定期测恢复） |
+| 入网材料 | `build-talos-oci-image.yml` |
+| CA 配套维护 | `talos-ca-secrets.yml`（从 live CA 重加密 `secrets.enc.yaml`，artifact 不 commit） |
 | 跨集群凭据 | `grant-peer-access.yml`、`issue-a-creds-to-b.yml` |
 | 密钥管理 | `infisical-coldstart.yml`、`infisical-write-values.yml` |
+| 云资源 | `tf-plan.yml`（手动 plan；apply 不在本仓） |
 
-## 手工边界（云平台/跳板机，不进 CI）
+## 手工边界（云平台/跳板机）
 
-- 云上建实例（华为 ECS / OCI 实例）、首次配置（Talos maintenance `50000`，华为 SG 只对 mgmt 跳板放行，GitHub runner 不可达）、全新集群首台 CP 的 `talosctl bootstrap` 与 `k8s-platform/clusters/prod` Flux 收敛 → 见 `docs/runbooks/rebuild-official.md`、`docs/runbooks/node-rebuild.md`。
-- 节点一旦 tailnet 可达，之后的配置收敛/升级/出网全部走上面三条。
+- 云上建实例（华为 ECS / OCI / 阿里云）、首次配置（Talos maintenance `50000`，华为 SG 只对 mgmt 跳板放行；GitHub runner 不可达）。
+- 全新集群：先按 runbook 给首台 CP 首次配置，然后 `talos-config action=bootstrap` 初始化 etcd，再 `k8s-platform/clusters/prod` Flux 收敛。
+- 节点一旦 tailnet 可达，之后的配置/升级/出网全部走上表流程。
 
 ## 凭据
 
-- `TALOSCONFIG_B64`：admin talosconfig（生命周期写操作）。
-- `SOPS_AGE_KEY`：解 `talos/secrets.enc.yaml` / `tailscale-auth.enc.yaml`（`gen-configs.sh`）。
-- `TS_OAUTH_CREDENTIALS`：org secret（JSON `{client_id, client_secret}`），传给 `link-seek/tailnet@main`。
-- `TALOS_READER_CONFIG_B64`：`os:reader` 只读 talosconfig（`talos-node-stats` 用）。生成：
-
-```bash
-talosctl -n <cp> config new ./reader --roles os:reader --crt-ttl 720h
-base64 -w0 reader | gh secret set TALOS_READER_CONFIG_B64 -R link-seek/talos-prod
-```
+- `TALOSCONFIG_B64`：admin talosconfig；`TALOS_READER_CONFIG_B64`：`os:reader`（生成：`talosctl -n <cp> config new ./reader --roles os:reader --crt-ttl 720h` 后 base64 写 secret）。
+- `SOPS_AGE_KEY`：解 `talos/secrets.enc.yaml` / `tailscale-auth.enc.yaml`。
+- `TS_OAUTH_CREDENTIALS`：org secret（JSON `{client_id,client_secret}`）→ 传给 `link-seek/tailnet@main`。

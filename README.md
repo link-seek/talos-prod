@@ -8,7 +8,7 @@
 | 平台与交付层 | `link-seek/k8s-platform` | Flux 根、addon、应用 catalog（Go/ERPNext/Cognee 各自由独立仓发布） |
 | ops 集群（B） | `link-seek/talos-ops` | 冷备维护台，正常运维不依赖 |
 
-**边界**：应用 Deployment/Service 一律不进本仓；节点层变更只走 [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md) 里的三条生命周期 workflow（`talos-config` / `talos-upgrade` / `talos-leave`），不手工改线上节点。
+**边界**：应用 Deployment/Service 一律不进本仓；节点层变更只走 [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md) 的官方 without-Omni 流程（`talos-config` / `talos-upgrade` / `talos-upgrade-k8s` / `talos-leave`，CA 轮换走 runbook+配套 workflow），不手工改线上节点。
 
 ## 集群现状（2026-12）
 
@@ -44,13 +44,15 @@ docs/                  架构、runbook、按日期归档的交付记录
 
 ## 工作流入口
 
-### 生命周期三流程（详见 [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md)）
+### 生命周期（官方 without-Omni 的 6 类 Talos 动作，详见 [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md)）
 
-| workflow | 用途 | 安全门 |
-|---|---|---|
-| `talos-config.yml` | 配置收敛：`dry-run`（只读）/ `apply`（`try`/`staged`），单节点或 `all` | `apply` 走 `nodes-prod` 审批；`dry-run` 不过审批 |
-| `talos-upgrade.yml` | 逐台升级 Talos（CP 前 etcd 快照 → upgrade → health） | `max-parallel=1` + 逐台 `nodes-prod` 审批，失败即停 |
-| `talos-leave.yml` | 出网：`scope=node` 单节点退役；`scope=cluster` 整集群拆空 | `dry_run` 默认 `true`（只读）；真执行 `nodes-prod` 审批 + 精确 confirm |
+| workflow | 对应官方动作 | 用途 | 安全门 |
+|---|---|---|---|
+| `talos-config.yml` | gen config / apply-config / bootstrap | `dry-run`（只读）/ `apply`（官方模式：`no-reboot` 默认、`try` 超时回退并按官方语义自动确认、`staged` 仅写 STATE 需重启）/ `bootstrap`（全新集群首台 CP） | `apply`/`bootstrap` 走 `nodes-prod` 审批；**apply 前校验期望 CA 与现网一致，不一致拒绝** |
+| `talos-upgrade.yml` | `talosctl upgrade` | 逐台 Talos 升级（官方支持路径；CP 先快照；默认 `--talos-version`，保留节点原 factory host/schematic） | `max-parallel=1` + 逐台审批，失败即停 |
+| `talos-upgrade-k8s.yml` | `talosctl upgrade-k8s` | Kubernetes 版本升级（与 Talos 升级分开；`dry_run` 默认 true 只跑官方 `--dry-run`） | 真升级 `nodes-prod` 审批 + `confirm=UPGRADE-K8S-<ver>`；升级前 etcd 快照 |
+| `talos-leave.yml` | etcd leave / remove-member / reset | `scope=node` 单节点退役；`scope=cluster` 整集群拆空 | `dry_run` 默认 `true`（只读）；真执行审批 + 精确 confirm |
+| （CA 轮换） | `talosctl rotate-ca` | **低频 runbook** [`docs/runbooks/ca-rotation.md`](docs/runbooks/ca-rotation.md) + 配套 `talos-ca-secrets.yml`（把 live CA 同步回 `secrets.enc.yaml`，artifact 不 commit） | 官方；escrow + 一次做完 secrets/GitHub secrets/PR |
 
 入网（CI runner 进 tailnet）调 `link-seek/tailnet@main`（官方 `tailscale/github-action`，ephemeral）；tailnet 设备删除走 `link-seek/tailnet` 的 `delete-device.yml`，不在本仓。
 
@@ -119,9 +121,18 @@ kubectl get validatingpolicies
 gh workflow run talos-verify.yml --repo link-seek/talos-prod
 gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=all -f action=dry-run
 
-# 单节点 dry-run / apply（apply 需 nodes-prod 审批）
+# 单节点 dry-run（只读）
 gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=talos-hw21 -f action=dry-run
-gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=talos-hw21 -f action=apply -f apply_mode=try
+
+# 单节点 apply（审批；官方模式：no-reboot 默认 / try / staged）
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=talos-hw21 -f action=apply -f apply_mode=no-reboot
+
+# 全新集群首台 CP bootstrap（审批 + confirm）
+gh workflow run talos-config.yml --repo link-seek/talos-prod -f node=<cp> -f action=bootstrap -f confirm=BOOTSTRAP-<cp>
+
+# Kubernetes 升级：先 dry-run，再 confirm 真升
+gh workflow run talos-upgrade-k8s.yml --repo link-seek/talos-prod -f dry_run=true
+gh workflow run talos-upgrade-k8s.yml --repo link-seek/talos-prod -f dry_run=false -f confirm=UPGRADE-K8S-<ver>
 
 # 出网：先 dry-run 看计划，再带 confirm 真执行
 gh workflow run talos-leave.yml --repo link-seek/talos-prod -f scope=node -f node=<node> -f dry_run=true
@@ -129,7 +140,8 @@ gh workflow run talos-leave.yml --repo link-seek/talos-prod -f scope=node -f nod
 
 现有 runbook：
 
-- [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md)（生命周期三流程 / 入网边界 / 凭据）
+- [`docs/architecture/lifecycle.md`](docs/architecture/lifecycle.md)（官方 6 类 Talos 动作 / 版本契约 / 入网边界 / 凭据）
+- [`docs/runbooks/ca-rotation.md`](docs/runbooks/ca-rotation.md)（CA 轮换：官方 rotate-ca + `talos-ca-secrets` 同步）
 - [`docs/runbooks/a-self-breakglass.md`](docs/runbooks/a-self-breakglass.md)
 - [`docs/runbooks/node-rebuild.md`](docs/runbooks/node-rebuild.md)
 - [`docs/runbooks/rebuild-official.md`](docs/runbooks/rebuild-official.md)（节点层拆建；建集群走 `k8s-platform/clusters/prod`）

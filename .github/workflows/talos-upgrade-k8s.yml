@@ -1,0 +1,123 @@
+name: talos-upgrade-k8s
+
+# 官方流程 4：Kubernetes 版本升级（与 Talos 升级分开，官方明确 talosctl upgrade 不含 K8s 升级）。
+#   dry_run=true  ：只跑 `talosctl upgrade-k8s --dry-run --to <version>`（只读）
+#   真升级        ：environment nodes-prod 审批 + confirm=UPGRADE-K8S-<version>；先 etcd 快照（artifact）→ upgrade-k8s → health
+# 目标版本真源：talos/kubernetes-version（留空输入时读取；显式 to 可覆盖，便于演练）
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: "目标 Kubernetes 版本（留空=读 talos/kubernetes-version）"
+        required: false
+        default: ""
+      dry_run:
+        description: "true=只跑官方 --dry-run（只读）"
+        type: boolean
+        default: true
+      confirm:
+        description: "非 dry-run 时填 UPGRADE-K8S-<版本>"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talos-upgrade-k8s
+  cancel-in-progress: false
+
+env:
+  TALOSCONFIG: /home/runner/.talos/config
+  K8S_VERSION_FILE: talos/kubernetes-version
+
+jobs:
+  dry-run:
+    if: inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-k8s-dry-${{ github.run_id }}
+      - name: restore talosconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: upgrade-k8s --dry-run
+        env:
+          TO_INPUT: ${{ inputs.to }}
+        run: |
+          set -euo pipefail
+          TO="${TO_INPUT:-$(cat "$K8S_VERSION_FILE")}"
+          echo "target Kubernetes version: $TO"
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO" --dry-run
+
+  apply:
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: nodes-prod
+    env:
+      TO_INPUT: ${{ inputs.to }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-k8s-upgrade-${{ github.run_id }}
+      - name: 闸门（版本 + confirm）
+        run: |
+          set -euo pipefail
+          TO="${TO_INPUT:-$(cat "$K8S_VERSION_FILE")}"
+          [ -n "$TO" ] || { echo "FAIL: 目标版本为空"; exit 1; }
+          [ "$CONFIRM" = "UPGRADE-K8S-$TO" ] || { echo "FAIL: confirm 必须为 UPGRADE-K8S-$TO"; exit 1; }
+          echo "TO=$TO" >> "$GITHUB_ENV"
+          echo "gate ok: upgrade-k8s to $TO"
+      - name: restore talosconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: etcd snapshot（升级前）
+        run: |
+          set -euo pipefail
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          SNAP="/tmp/etcd-pre-k8s-$(date +%Y%m%d-%H%M%S).db"
+          talosctl -e "$CP" -n "$CP" etcd snapshot "$SNAP"
+          ls -lh "$SNAP"
+      - name: upgrade-k8s
+        run: |
+          set -euo pipefail
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "== upgrade-k8s -> $TO (endpoint $CP) =="
+          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO"
+      - name: health
+        run: |
+          set -euo pipefail
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" health --wait-timeout 10m
+          echo "== Kubernetes $TO OK =="
+      - name: upload etcd snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: etcd-snapshot-pre-k8s-${{ github.run_id }}
+          path: /tmp/etcd-pre-k8s-*.db
+          if-no-files-found: ignore
+          retention-days: 7

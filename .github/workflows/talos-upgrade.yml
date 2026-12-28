@@ -1,8 +1,9 @@
 name: talos-upgrade
 
-# 生命周期·升级（逐台串行，fail-fast）：
-#   [CP] 先 etcd 快照（上传 artifact）→ talosctl upgrade --wait → health。
-# 生产闸门：environment nodes-prod；matrix + max-parallel=1 让每台是一个独立 deployment，逐台审批。
+# 官方流程 3：Talos 升级（逐台串行，fail-fast）。
+#   官方：talosctl upgrade（A/B 镜像自动回滚、自己 cordon/drain；CP 受 etcd quorum 保护 → 必须一台一台）。
+#   支持路径：相邻 minor 的最新 patch（跨多个 minor 先逐级升）。Talos 升级不会升 Kubernetes（见 talos-upgrade-k8s）。
+# 闸门：environment nodes-prod；matrix + max-parallel=1 逐台审批。
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +12,7 @@ on:
         required: true
         default: "all"
       image:
-        description: "installer 镜像（留空=按 talos/schematic-id + talos/version）"
+        description: "installer 镜像（留空=官方 --talos-version 方式，保留节点原 Image Factory host/schematic）"
         required: false
         default: ""
 
@@ -89,16 +90,11 @@ jobs:
           set -euo pipefail
           EP="$(python3 talos/scripts/talnet-ip.py "$NODE")"
           ROLE="$(python3 -c 'import os,yaml;print([x["role"] for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["name"]==os.environ["NODE"]][0])')"
-          IMG="${IMAGE:-}"
-          if [ -z "$IMG" ]; then
-            IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"
-          fi
           {
             echo "ep=$EP"
             echo "role=$ROLE"
-            echo "img=$IMG"
           } >> "$GITHUB_OUTPUT"
-          echo "node=$NODE ep=$EP role=$ROLE image=$IMG"
+          echo "node=$NODE ep=$EP role=$ROLE image=${IMAGE:-<官方 --talos-version $(cat talos/version)>}"
       - name: etcd snapshot (controlplane)
         if: steps.meta.outputs.role == 'controlplane'
         run: |
@@ -106,12 +102,17 @@ jobs:
           SNAP="/tmp/etcd-${NODE}-$(date +%Y%m%d-%H%M%S).db"
           talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" etcd snapshot "$SNAP"
           ls -lh "$SNAP"
-      - name: upgrade
+      - name: upgrade（官方：--talos-version 或显式 --image）
         run: |
           set -euo pipefail
-          echo "== upgrade $NODE (${{ steps.meta.outputs.ep }}) image=${{ steps.meta.outputs.img }} =="
-          talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" \
-            upgrade --image "${{ steps.meta.outputs.img }}" --wait
+          if [ -n "${IMAGE:-}" ]; then
+            echo "== upgrade $NODE (${{ steps.meta.outputs.ep }}) image=$IMAGE =="
+            talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" upgrade --image "$IMAGE" --wait
+          else
+            echo "== upgrade $NODE (${{ steps.meta.outputs.ep }}) talos-version=$(cat talos/version) =="
+            echo "NOTE: 官方支持路径：相邻 minor 的最新 patch；跨 minor 需逐级升级。"
+            talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" upgrade --talos-version "$(cat talos/version)" --wait
+          fi
       - name: health
         run: |
           set -euo pipefail

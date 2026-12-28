@@ -26,6 +26,8 @@ if [ -z "${TS_AUTHKEY:-}" ]; then
 fi
 
 VERSION="$(cat talos/version)"
+CONTRACT_VERSION="$(cat talos/config-contract-version)"
+KUBERNETES_VERSION="$(cat talos/kubernetes-version)"
 SCHEMATIC="$(cat talos/schematic-id)"
 mkdir -p "$OUT_DIR"
 
@@ -71,8 +73,8 @@ EOF
   cluster_ep="$(python3 -c "import yaml;print([n['cluster_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['name']=='$name'][0])")"
   talosctl gen config talos-poc "$cluster_ep" \
     --with-secrets "$SECRETS" \
-    --talos-version "$VERSION" \
-    --kubernetes-version 1.37.1 \
+    --talos-version "$CONTRACT_VERSION" \
+    --kubernetes-version "$KUBERNETES_VERSION" \
     --install-disk "$disk" \
     --install-image "factory.talos.dev/metal-installer/$SCHEMATIC:$VERSION" \
     --config-patch @talos/patches/common.yaml \

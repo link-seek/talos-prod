@@ -33,6 +33,13 @@ jobs:
         run: pip install --quiet pyyaml
       - name: nodes schema
         run: python3 talos/check_nodes.py
+      - name: version contract files
+        run: |
+          set -euo pipefail
+          for f in talos/version talos/config-contract-version talos/kubernetes-version; do
+            test -s "$f" || { echo "FAIL: 缺 $f"; exit 1; }
+          done
+          echo "talos/version=$(cat talos/version) contract=$(cat talos/config-contract-version) k8s=$(cat talos/kubernetes-version)"
       - name: actionlint
         run: |
           set -euo pipefail

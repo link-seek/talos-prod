@@ -62,5 +62,5 @@ nodes:
   public_ip: 120.77.76.20
   install_disk: /dev/vda
   tailscale_hostname: talos-ali-sz
-  node_cidr: 172.30.185.0/24
+  node_cidr: 172.30.176.0/20
   cluster_endpoint: https://121.37.127.178:6443

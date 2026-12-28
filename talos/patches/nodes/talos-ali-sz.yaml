@@ -1,25 +1,26 @@
 # 阿里云深圳 worker（edge）：2026-12 补声明（此前在跑未声明）。
-# labels/taint 与现网实测一致；install_disk 未实测（见 nodes.yaml 条目上方警示），
-# 对该节点 apply/reinstall 前必须先以 talosctl get disks 核实系统盘设备名。
+# 与现网实测一致（2026-12-28 用 admin talosconfig 读取 KubeNodeConfig / KubeSpanEndpointsConfig / certSANs）。
 apiVersion: v1alpha1
 kind: HostnameConfig
 auto: off
 hostname: talos-ali-sz
 ---
 apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 120.77.76.20:51820
+---
+apiVersion: v1alpha1
 kind: KubeNodeConfig
 labels:
-  node.link-seek/tier: edge
-  node.link-seek/size: small
   topology.kubernetes.io/region: cn-shenzhen
-taints:
-  dedicated: egress:NoSchedule
 nodeIP:
   validSubnets:
-    - 172.30.185.0/24
+    - 172.30.176.0/20
 ---
 machine:
   certSANs:
     - 172.30.185.26
+    - 120.77.76.20
     - 127.0.0.1
     - 100.64.0.0/10

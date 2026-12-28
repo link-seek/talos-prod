@@ -52,7 +52,7 @@ jobs:
             if grep -q "No changes" <<<"$out"; then
               echo "OK $n"
             else
-              echo "DRIFT $n"; echo "$out" | head -40; fail=1
+              echo "DRIFT $n"; echo "$out" | bash scripts/redact-diff.sh | sed -n '1,60p'; fail=1
             fi
           done < /tmp/targets.tsv
           checked=$(wc -l < /tmp/targets.tsv)

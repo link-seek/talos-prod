@@ -1,0 +1,74 @@
+name: talos-etcd-backup
+
+# 官方灾备建议：定期 etcd 快照并异地保存 + 定期测恢复。
+# 每 6 小时：CP etcd snapshot → 上传 OBS talos-poc/backup/（restore-drill 默认取最新）。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talos-etcd-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TALOSCONFIG: /home/runner/.talos/config
+      OBS_AK: ${{ secrets.HUAWEI_AK }}
+      OBS_SK: ${{ secrets.HUAWEI_SK }}
+      OBS_BUCKET: https://robotwin-assets.obs.cn-north-4.myhuaweicloud.com
+      OBS_PREFIX: talos-poc/backup/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/talos-tools
+      - uses: link-seek/tailnet@main
+        with:
+          oauth_credentials: ${{ secrets.TS_OAUTH_CREDENTIALS }}
+          hostname: ci-etcdbk-${{ github.run_id }}
+      - name: restore talosconfig
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: etcd snapshot
+        run: |
+          set -euo pipefail
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          SNAP="/tmp/etcd-$(date -u +%Y%m%dT%H%M%SZ).db"
+          talosctl -e "$CP" -n "$CP" etcd snapshot "$SNAP"
+          ls -lh "$SNAP"
+          echo "SNAP_NAME=$(basename "$SNAP")" >> "$GITHUB_ENV"
+          echo "snapshot: $SNAP_NAME"
+      - name: upload to OBS（SigV4）
+        run: |
+          set -euo pipefail
+          [ -n "${OBS_AK:-}" ] && [ -n "${OBS_SK:-}" ] || { echo "FAIL: 缺 HUAWEI_AK/SK"; exit 1; }
+          KEY="${OBS_PREFIX}${SNAP_NAME}"
+          SNAP_FILE="/tmp/${SNAP_NAME}"
+          CODE="$(curl -sS --aws-sigv4 "aws:amz:cn-north-4:s3" --user "${OBS_AK}:${OBS_SK}" \
+            -o /tmp/upload.out -w '%{http_code}' -T "$SNAP_FILE" "$OBS_BUCKET/$KEY")"
+          echo "PUT HTTP: $CODE"
+          case "$CODE" in 200|201) ;; *) echo "FAIL: $(head -c 300 /tmp/upload.out)"; exit 1 ;; esac
+          curl -sS --aws-sigv4 "aws:amz:cn-north-4:s3" --user "${OBS_AK}:${OBS_SK}" \
+            "$OBS_BUCKET/?prefix=${OBS_PREFIX}&max-keys=100" -o /tmp/list.xml
+          grep -q "<Key>${KEY}</Key>" /tmp/list.xml || { echo "FAIL: 列表里没有新对象"; exit 1; }
+          echo "uploaded: $KEY"
+      - name: summary
+        run: |
+          {
+            echo "## etcd 备份完成"
+            echo
+            echo "- object: \`${OBS_PREFIX}${SNAP_NAME}\`"
+            echo "- bucket: \`robotwin-assets\` (cn-north-4)"
+            echo "- 恢复演练：\`gh workflow run restore-drill.yml --repo link-seek/talos-prod\`（默认取最新）"
+          } >> "$GITHUB_STEP_SUMMARY"

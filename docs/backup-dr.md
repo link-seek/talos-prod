@@ -59,3 +59,12 @@ poc-demo
 3. `talosctl apply-config --insecure`（maintenance）+ `talosctl bootstrap`
 4. Flux 从 SWR 拉 `talos-poc-manifests`（`clusters/poc`）
 5. `talos-verify` 零漂移 + `kubectl get nodes` 4/4 Ready
+
+## 定时备份（2026-12-30 起）
+
+`talos-etcd-backup.yml` 每 6 小时（cron `23 */6 * * *`）执行：CP `talosctl etcd snapshot` → 上传 OBS `talos-poc/backup/etcd-<UTC>.db`；`restore-drill` 默认取最新对象演练。手工触发：
+
+```bash
+gh workflow run talos-etcd-backup.yml --repo link-seek/talos-prod
+gh workflow run restore-drill.yml --repo link-seek/talos-prod
+```

@@ -68,7 +68,8 @@ docs/                  架构、runbook、按日期归档的交付记录
 
 | workflow | 用途 |
 |---|---|
-| `restore-drill.yml` | 从备份重建节点的演练 |
+| `restore-drill.yml` | 从 OBS 最新 etcd 快照离线恢复演练 |
+| `talos-etcd-backup.yml` | 每 6h：CP `etcd snapshot` → OBS `talos-poc/backup/`（官方灾备实践） |
 | `grant-peer-access.yml` | 在 A 内现签 scoped admin（默认 2h、删 SA 即失效） |
 | `issue-a-creds-to-b.yml` | 向 ops 签发临时凭据（对外授权） |
 

@@ -3,10 +3,16 @@ name: talos-verify
 # 判定：逐台 `apply-config --dry-run` 必须输出 No changes；再跑 `talosctl health`。
 on:
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "测试漂移通知：强制本 job 失败（不影响集群）"
+        type: boolean
+        default: false
   schedule:
     - cron: "17 */6 * * *"
 permissions:
   contents: read
+  issues: write
 concurrency:
   group: talos-verify
   cancel-in-progress: false
@@ -64,3 +70,45 @@ jobs:
           set -euo pipefail
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" health --wait-timeout 5m
+      - name: 测试通知（仅模拟失败用）
+        if: inputs.simulate_failure
+        run: |
+          set -euo pipefail
+          echo "simulate_failure=true → 强制失败，用于验证漂移通知"
+          exit 1
+      - name: 漂移通知（失败 → 开/更新 issue）
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh label create drift --color FFA500 --description "talos-verify drift" 2>/dev/null || true
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          BODY="$(printf '%s\n' "talos-verify 失败（定时或手动）。" "" "- run: ${RUN_URL}" "- 时间(UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)" "- 触发: ${GITHUB_EVENT_NAME}")"
+          NUM="$(gh issue list -R "$GITHUB_REPOSITORY" --label drift --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" -R "$GITHUB_REPOSITORY" --body "$BODY"
+            echo "updated issue #$NUM"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "drift: talos-verify 失败（节点配置漂移/缺失）" --label drift --body "$BODY" | tee /tmp/issue-url
+            echo "created issue $(cat /tmp/issue-url)"
+          fi
+          {
+            echo "## 漂移通知"
+            echo
+            echo "- 失败 run: ${RUN_URL}"
+            echo "- issue: $(gh issue list -R "$GITHUB_REPOSITORY" --label drift --state open --limit 1 --json url --jq '.[0].url // "-"')"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: 漂移恢复（成功 → 关闭 issue）
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NUM="$(gh issue list -R "$GITHUB_REPOSITORY" --label drift --state open --limit 5 --json number --jq '.[0].number // empty')"
+          if [ -n "$NUM" ]; then
+            gh issue close "$NUM" -R "$GITHUB_REPOSITORY" -c "talos-verify 已恢复：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "closed issue #$NUM"
+          else
+            echo "no open drift issue"
+          fi

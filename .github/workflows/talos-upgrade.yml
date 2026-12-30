@@ -122,6 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           EP="${{ steps.meta.outputs.ep }}"
+          ROLE="${{ steps.meta.outputs.role }}"
           ARGS=()
           if [ -n "${IMAGE:-}" ]; then
             echo "== upgrade $NODE ($EP) image=$IMAGE =="
@@ -131,8 +132,13 @@ jobs:
             echo "NOTE: 官方支持路径：相邻 minor 的最新 patch；跨 minor 需逐级升级。"
             ARGS=(--talos-version "$(cat talos/version)")
           fi
-          echo "-- 先 kubectl drain（runner 无法访问 cluster endpoint 192.168.1.76:6443，统一手动 drain）"
-          kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=5m
+          if [ "${ROLE}" = "worker" ]; then
+            echo "-- worker：kubectl drain（避免业务 Pod 被硬杀）"
+            kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=5m
+          else
+            echo "-- controlplane：只 cordon（不 drain，避免 drain 期间 API/etcd 过载；重启后 Pod 自动重建）"
+            kubectl cordon "$NODE"
+          fi
           talosctl -e "$EP" -n "$EP" upgrade "${ARGS[@]}" --drain=false --wait
       - name: 等待节点回 Ready + uncordon
         run: |

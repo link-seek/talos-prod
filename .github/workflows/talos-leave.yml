@@ -157,7 +157,7 @@ jobs:
             echo "cp_ep=$CP_EP"
           } >> "$GITHUB_OUTPUT"
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
-          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
+          bash talos/scripts/kubeconfig-retarget.sh /tmp/admin.kubeconfig "https://${CP_EP}:6443"
           chmod 600 /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
           echo "target=$NODE role=$ROLE target_ep=$EP operator_cp=$OPER_CP($CP_EP)"
@@ -274,9 +274,10 @@ jobs:
           verified=false
           for i in $(seq 1 40); do
             sleep 15
-            CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76 2>/dev/null || echo '')"
-            if [ -n "$CP" ] && talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 get machineconfig >/dev/null 2>&1; then
-              echo "new config active on CP (endpoint $CP, node 192.168.1.76)"
+            CP_NODE="$(python3 -c 'import yaml;print([x for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["role"]=="controlplane"][0]["address"])')"
+            CP="$(python3 talos/scripts/talnet-ip.py "$(python3 -c 'import yaml;print([x for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["role"]=="controlplane"][0]["name"])')" 2>/dev/null || echo '')"
+            if [ -n "$CP" ] && talosctl --talosconfig out/talosconfig -e "$CP" -n "$CP_NODE" get machineconfig >/dev/null 2>&1; then
+              echo "new config active on CP (endpoint $CP, node $CP_NODE)"
               verified=true
               break
             fi

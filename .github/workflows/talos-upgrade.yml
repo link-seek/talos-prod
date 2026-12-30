@@ -108,7 +108,7 @@ jobs:
           chmod 600 "$TALOSCONFIG"
           CP_EP="${{ steps.meta.outputs.cp_ep }}"
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
-          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
+          bash talos/scripts/kubeconfig-retarget.sh /tmp/admin.kubeconfig "https://${CP_EP}:6443"
           chmod 600 /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: etcd snapshot (controlplane)

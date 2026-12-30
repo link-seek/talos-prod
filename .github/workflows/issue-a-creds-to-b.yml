@@ -143,11 +143,12 @@ jobs:
         if: ${{ inputs.revoke != 'true' && inputs.scope == 'admin' }}
         run: |
           set -euo pipefail
+          CP_TALOS="$(python3 -c 'import yaml;print([x for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["role"]=="controlplane"][0]["address"])')"
           kubectl -n "$NS" exec deploy/ops-oc -- sh -c "
             for i in \$(seq 1 18); do [ -f \"\$PEER_ADMIN_KUBECONFIG\" ] && break; sleep 5; done
             echo \"admin_nodes=\$(kubectl --kubeconfig \$PEER_ADMIN_KUBECONFIG get nodes --no-headers | wc -l)\"
             echo \"admin_can=\$(kubectl --kubeconfig \$PEER_ADMIN_KUBECONFIG auth can-i '*' '*')\"
-            echo \"talos_members=\$(talosctl --talosconfig \$PEER_ADMIN_TALOSCONFIG -e 192.168.1.76 -n 192.168.1.76 get members 2>/dev/null | grep -c Member)\"
+            echo \"talos_members=\$(talosctl --talosconfig \$PEER_ADMIN_TALOSCONFIG -e ${CP_TALOS} -n ${CP_TALOS} get members 2>/dev/null | grep -c Member)\"
           "
       - name: probe deploy (via ops-oc)
         if: ${{ inputs.revoke != 'true' && inputs.scope == 'deploy' }}

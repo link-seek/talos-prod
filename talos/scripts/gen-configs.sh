@@ -101,7 +101,7 @@ done < "$OUT_DIR/nodes.tsv"
 talosctl gen config talos-poc https://192.168.1.76:6443 \
   --with-secrets "$SECRETS" \
   --talos-version "$VERSION" \
-  --kubernetes-version 1.37.1 \
+  --kubernetes-version "$(cat talos/kubernetes-version)" \
   --output-types talosconfig \
   --output "$OUT_DIR/talosconfig" \
   --force

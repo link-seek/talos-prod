@@ -17,6 +17,7 @@
 
 **输出脱敏**：`talos-config` / `talos-verify` 的 dry-run diff 经过 `scripts/redact-diff.sh`，`key`/`token`/`secret` 字段一律打码（官方安全清单要求限制机器配置私钥可见性）。
 
+**环境前置（无公网 IP / 无出网）**：IES 等无 EIP 且 VPC 无 NAT 网关的实例**无法安装/引导 Talos**（时间同步、`registry.k8s.io` 镜像、tailnet 入网全被挡）；判定与可选方案见 `docs/runbooks/ies-no-egress.md`。验证环境必须有出网（EIP 或 NAT 网关），二者对“管理面走 tailnet”都不是必需的入站条件。
 **升级卡 `stage=rebooting`**（Longhorn iSCSI 卷 unmount 死锁 → `failed to acquire lock`）：判定与恢复步骤见 `docs/runbooks/node-upgrade-stuck-rebooting.md`（先确认数据面副本安全 → 人工确认后云侧 HARD 重启 → 验证 etcd/k8s/Longhorn）。
 
 ## 版本契约（官方 Reproducible Machine Configuration）

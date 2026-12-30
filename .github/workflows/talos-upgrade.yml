@@ -89,12 +89,28 @@ jobs:
         run: |
           set -euo pipefail
           EP="$(python3 talos/scripts/talnet-ip.py "$NODE")"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           ROLE="$(python3 -c 'import os,yaml;print([x["role"] for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["name"]==os.environ["NODE"]][0])')"
           {
             echo "ep=$EP"
+            echo "cp_ep=$CP_EP"
             echo "role=$ROLE"
           } >> "$GITHUB_OUTPUT"
           echo "node=$NODE ep=$EP role=$ROLE image=${IMAGE:-<官方 --talos-version $(cat talos/version)>}"
+      - name: kubeconfig (from CP, for drain/uncordon)
+        env:
+          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="${{ steps.meta.outputs.cp_ep }}"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
+          chmod 600 /tmp/admin.kubeconfig
+          echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: etcd snapshot (controlplane)
         if: steps.meta.outputs.role == 'controlplane'
         run: |
@@ -105,18 +121,41 @@ jobs:
       - name: upgrade（官方：--talos-version 或显式 --image）
         run: |
           set -euo pipefail
+          EP="${{ steps.meta.outputs.ep }}"
+          ROLE="${{ steps.meta.outputs.role }}"
+          ARGS=()
           if [ -n "${IMAGE:-}" ]; then
-            echo "== upgrade $NODE (${{ steps.meta.outputs.ep }}) image=$IMAGE =="
-            talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" upgrade --image "$IMAGE" --wait
+            echo "== upgrade $NODE ($EP) image=$IMAGE =="
+            ARGS=(--image "$IMAGE")
           else
-            echo "== upgrade $NODE (${{ steps.meta.outputs.ep }}) talos-version=$(cat talos/version) =="
+            echo "== upgrade $NODE ($EP) talos-version=$(cat talos/version) =="
             echo "NOTE: 官方支持路径：相邻 minor 的最新 patch；跨 minor 需逐级升级。"
-            talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" upgrade --talos-version "$(cat talos/version)" --wait
+            ARGS=(--talos-version "$(cat talos/version)")
           fi
-      - name: health
+          if [ "$ROLE" = "worker" ]; then
+            echo "-- worker：先 kubectl drain，再升级（--drain=false，避免 worker 无 kubeconfig）"
+            kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=5m
+            talosctl -e "$EP" -n "$EP" upgrade "${ARGS[@]}" --drain=false --wait
+          else
+            talosctl -e "$EP" -n "$EP" upgrade "${ARGS[@]}" --wait
+          fi
+      - name: 等待 worker 回 Ready + uncordon
+        if: steps.meta.outputs.role == 'worker'
         run: |
           set -euo pipefail
-          talosctl -e "${{ steps.meta.outputs.ep }}" -n "${{ steps.meta.outputs.ep }}" health --wait-timeout 5m
+          for i in $(seq 1 60); do
+            ST="$(kubectl get node "$NODE" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || echo '')"
+            echo "wait $i: Ready=$ST"
+            [ "$ST" = "True" ] && break
+            sleep 5
+          done
+          kubectl get node "$NODE" -o wide
+          kubectl uncordon "$NODE"
+      - name: health（经 CP）
+        run: |
+          set -euo pipefail
+          CP_EP="${{ steps.meta.outputs.cp_ep }}"
+          talosctl -e "$CP_EP" -n "$CP_EP" health --wait-timeout 5m
           echo "== $NODE OK =="
       - name: upload etcd snapshot
         if: always() && steps.meta.outputs.role == 'controlplane'

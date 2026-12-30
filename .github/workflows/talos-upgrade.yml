@@ -159,8 +159,18 @@ jobs:
         run: |
           set -euo pipefail
           CP_EP="${{ steps.meta.outputs.cp_ep }}"
-          talosctl -e "$CP_EP" -n "$CP_EP" health --wait-timeout 5m
-          echo "== $NODE OK =="
+          # 节点刚重启时 tailnet 可能还没稳定，health 会因连接被重置而假失败（集群其实健康）；
+          # 这里重试，避免"升级成功 + 已 uncordon"却被网络抖动判红。
+          for i in $(seq 1 6); do
+            if talosctl -e "$CP_EP" -n "$CP_EP" health --wait-timeout 5m; then
+              echo "== $NODE OK（health 第 $i 次通过） =="
+              exit 0
+            fi
+            echo "health 第 $i 次未通过（多为节点重启后 tailnet 抖动），30s 后重试"
+            sleep 30
+          done
+          echo "FAIL: health 连续 6 次未通过（最后一次真实集群故障，需人工排查）"
+          exit 1
       - name: upload etcd snapshot
         if: always() && steps.meta.outputs.role == 'controlplane'
         uses: actions/upload-artifact@v4

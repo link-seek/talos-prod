@@ -37,12 +37,15 @@
 | 类别 | workflow |
 |---|---|
 | 只读检查/观测 | `talos-verify.yml`（官方 `apply-config --dry-run` + health 的定时化）、`talos-node-stats.yml` |
+| 定时备份 | `talos-etcd-backup.yml`（每 6h：CP `etcd snapshot` → OBS `talos-poc/backup/`） |
 | 灾备演练 | `restore-drill.yml`（官方建议 etcd 快照异地存 + 定期测恢复） |
 | 入网材料 | `build-talos-oci-image.yml` |
 | CA 配套维护 | `talos-ca-secrets.yml`（从 live CA 重加密 `secrets.enc.yaml`，artifact 不 commit） |
 | 跨集群凭据 | `grant-peer-access.yml`、`issue-a-creds-to-b.yml` |
 | 密钥管理 | `infisical-coldstart.yml`、`infisical-write-values.yml` |
 | 云资源 | `tf-plan.yml`（手动 plan；apply 不在本仓） |
+
+**演练状态（2026-12-30）**：`talos-config`（7 台 apply + dry-run）、`talos-upgrade`（7 台升 v1.14.9）、`talos-upgrade-k8s`（1.37.1→1.37.4）、`talos-ca-secrets`（CA 轮换后同步）、`talos-etcd-backup` + `restore-drill` 均已真实跑通；`talos-leave` **仅在 plan/dry-run 分支跑过**——真执行环境需要出网（无 EIP 时靠 VPC NAT 网关），详见 `docs/runbooks/ies-no-egress.md`。
 
 ## 手工边界（云平台/跳板机）
 

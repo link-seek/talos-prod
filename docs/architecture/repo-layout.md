@@ -53,6 +53,7 @@ ops 集群在 [`link-seek/talos-ops`](https://github.com/link-seek/talos-ops)。
 - Kubernetes 升级：`talos-upgrade-k8s` workflow（官方 upgrade-k8s；先 dry-run，真升审批+confirm）
 - 出网/退役：`talos-leave` workflow（`scope=node|cluster`，默认 dry-run）
 - CA 轮换：`docs/runbooks/ca-rotation.md`（官方 rotate-ca）+ `talos-ca-secrets` 同步 secrets
+- 灾备：`talos-etcd-backup`（每 6h 快照→OBS）+ `restore-drill`（离线恢复演练）
 - 生命周期总览：`docs/architecture/lifecycle.md`（入网/tailnet 设备删除归 `link-seek/tailnet`）
 - 应用交付：不在本仓；`k8s-platform` 的 catalog 指向各应用仓发布的 OCI 制品，Flux 对账。
 

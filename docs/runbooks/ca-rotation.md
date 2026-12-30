@@ -54,3 +54,15 @@ talosctl -n <CP_IP> rotate-ca --dry-run=false --talos=true --kubernetes=false
 
 - 当时只更新了现网节点 + GitHub secrets + escrow，**漏了 `talos/secrets.enc.yaml`**，导致 `gen-configs` 产出的配置带旧 CA，`talos-verify` 红了两周多。
 - 本次修复：用 `talos-ca-secrets.yml` 的同款流程替换 `certs.os`（只改该字段，cluster.id/secret、token、etcd/k8s 证书均未变），`talos-config dry-run` 已确认 CA 差异消失。
+
+## 轮换记录
+
+### 2026-12-30（机器 CA 轮换，K8s CA 未动）
+
+- 起因：2026-12 之前的 Actions 日志在 `apply-config --dry-run` diff 中泄露过机器 CA 私钥（当时未脱敏；现已由 `scripts/redact-diff.sh` 打码）。
+- 范围：`talosctl rotate-ca --dry-run=false --talos=true --kubernetes=false`（K8s CA 保持不动 → 控制面无需重启、kubeconfig 不失效）。
+- 前置：`talos-poc/backup/etcd-20261230T144320Z.db`；escrow `/root/.local/share/opencode/escrow/ca-rotate-20261230/`（旧 talosconfig、旧 kubeconfig、hw21 machineconfig、本地 etcd 快照）。
+- 结果：7/7 节点 `Verifying connectivity with new PKI: OK`；旧 talosconfig 被拒（`x509: certificate signed by unknown authority`）。
+- 同步：repo secrets `TALOSCONFIG_B64` / `TALOS_READER_CONFIG_B64`（**base64 编码后**，`gh secret set` 不自动编码，第一次跑因此失败）；`talos/secrets.enc.yaml` 由 `talos-ca-secrets` 同步（PR #362）。
+- 验证：`talos-config dry-run` 7/7 `No changes`（CA 不再出现差异）；`talos-verify` 7/7 OK；etcd 三成员 HEALTHY、K8s 旧 kubeconfig 仍可读（证明 K8s CA 未被牵动）。
+- 注意：轮换后所有本地脚本/CI 用的 talosconfig 必须换成新的，否则立刻连不上。

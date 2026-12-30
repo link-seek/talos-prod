@@ -8,7 +8,7 @@ hostname: talos-hw21
 apiVersion: v1alpha1
 kind: KubeSpanEndpointsConfig
 extraAnnouncedEndpoints:
-  - 121.37.127.187:5180
+  - 121.37.127.187:51820
 ---
 apiVersion: v1alpha1
 kind: KubeNodeConfig

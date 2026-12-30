@@ -47,7 +47,8 @@ jobs:
           SNAP="/tmp/etcd-$(date -u +%Y%m%dT%H%M%SZ).db"
           talosctl -e "$CP" -n "$CP" etcd snapshot "$SNAP"
           ls -lh "$SNAP"
-          echo "SNAP_NAME=$(basename "$SNAP")" >> "$GITHUB_ENV"
+          SNAP_NAME="$(basename "$SNAP")"
+          echo "SNAP_NAME=$SNAP_NAME" >> "$GITHUB_ENV"
           echo "snapshot: $SNAP_NAME"
       - name: upload to OBS（SigV4）
         run: |

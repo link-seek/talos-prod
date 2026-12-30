@@ -28,4 +28,5 @@ jobs:
         with:
           name: tf-lockfiles-${{ github.run_id }}
           path: infra/terraform/*/.terraform.lock.hcl
+          include-hidden-files: true
           retention-days: 7

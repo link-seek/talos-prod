@@ -17,6 +17,8 @@
 
 **输出脱敏**：`talos-config` / `talos-verify` 的 dry-run diff 经过 `scripts/redact-diff.sh`，`key`/`token`/`secret` 字段一律打码（官方安全清单要求限制机器配置私钥可见性）。
 
+**升级卡 `stage=rebooting`**（Longhorn iSCSI 卷 unmount 死锁 → `failed to acquire lock`）：判定与恢复步骤见 `docs/runbooks/node-upgrade-stuck-rebooting.md`（先确认数据面副本安全 → 人工确认后云侧 HARD 重启 → 验证 etcd/k8s/Longhorn）。
+
 ## 版本契约（官方 Reproducible Machine Configuration）
 
 - `talos/version`：当前 **安装/升级目标** Talos 版本（`--install-image`、`talos-upgrade` 的 `--talos-version` 使用）。

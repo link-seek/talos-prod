@@ -118,7 +118,18 @@ jobs:
           set -euo pipefail
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           echo "== upgrade-k8s -> $TO (endpoint https://$CP:6443) =="
-          talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO" --endpoint "https://$CP:6443"
+          # 官方 upgrade-k8s 是**可重入**的：中途失败可直接重跑续做（已完成的组件会跳过）。
+          # 这里对 tailnet 抖动/单组件短暂失败做 3×30s 重试，最后一次仍失败才判红。
+          for i in $(seq 1 3); do
+            if talosctl -e "$CP" -n "$CP" upgrade-k8s --to "$TO" --endpoint "https://$CP:6443"; then
+              echo "== upgrade-k8s OK（第 $i 次） =="
+              exit 0
+            fi
+            echo "upgrade-k8s 第 $i 次未通过，30s 后重试（官方语义可重跑续做）"
+            sleep 30
+          done
+          echo "FAIL: upgrade-k8s 连续 3 次未通过；可用同一 confirm 重跑续做，或按 runbook 排查"
+          exit 1
       - name: health
         run: |
           set -euo pipefail

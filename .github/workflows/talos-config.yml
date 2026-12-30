@@ -183,8 +183,21 @@ jobs:
             echo "== apply $n ($ep) mode=$APPLY_MODE =="
             if [ "$APPLY_MODE" = "try" ]; then
               talosctl -e "$ep" -n "$ep" apply-config --file "out/$n.yaml" --mode try --timeout 5m
-              echo "-- try 验证：节点可达后按官方语义用 no-reboot 再次 apply 确认（否则超时会自动回退）"
-              talosctl -e "$ep" -n "$ep" version --short >/dev/null
+              echo "-- try 验证：等节点真正稳定（不再只是 apid 可达）后，按官方语义用 no-reboot 确认"
+              # 官方语义：try 模式下配置先临时生效，超时未确认则自动回退；
+              # 因此确认前至少等 3 个连续的健康采样（30s 间隔），避免 apid 刚起来就确认。
+              ok=0
+              for j in $(seq 1 6); do
+                sleep 10
+                if talosctl -e "$ep" -n "$ep" get machinestatus -o yaml 2>/dev/null | grep -q "stage: running"; then
+                  ok=$((ok+1))
+                else
+                  ok=0
+                fi
+                echo "  stability sample $j: consecutive-running=$ok"
+                [ "$ok" -ge 3 ] && break
+              done
+              [ "$ok" -ge 3 ] || { echo "FAIL: $n 在 try 模式下未稳定（仍会按超时自动回退）"; exit 1; }
               talosctl -e "$ep" -n "$ep" apply-config --file "out/$n.yaml" --mode no-reboot
             else
               talosctl -e "$ep" -n "$ep" apply-config --file "out/$n.yaml" --mode "$APPLY_MODE"

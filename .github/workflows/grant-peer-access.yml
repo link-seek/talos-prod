@@ -65,7 +65,7 @@ jobs:
           chmod 600 ~/.talos/config
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" kubeconfig /tmp/a.kubeconfig
-          sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/a.kubeconfig
+          bash talos/scripts/kubeconfig-retarget.sh /tmp/a.kubeconfig "https://${CP}:6443"
           echo "KUBECONFIG=/tmp/a.kubeconfig" >> "$GITHUB_ENV"
           case "$TARGET" in
             a-opencode) NS=opencode-xieyucheng; DEP=opencode; SECRET=b-kubeconfig ;;

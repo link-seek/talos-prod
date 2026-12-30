@@ -63,7 +63,7 @@ jobs:
           chmod 600 ~/.talos/config
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
-          sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/admin.kubeconfig
+          bash talos/scripts/kubeconfig-retarget.sh /tmp/admin.kubeconfig "https://${CP}:6443"
           chmod 600 /tmp/admin.kubeconfig
       - name: 写值（三类 diff + 回读）
         env:

@@ -98,7 +98,9 @@ EOF
 done < "$OUT_DIR/nodes.tsv"
 
 # 新集群 admin talosconfig（client cert 由同一 secrets bundle 签发）。
-talosctl gen config talos-poc https://192.168.1.76:6443 \
+# 集群 endpoint 以 nodes.yaml 里首个 controlplane 的声明为准（不硬编码节点 IP）
+CLUSTER_ENDPOINT="$(python3 -c 'import yaml;n=[x for x in yaml.safe_load(open("talos/nodes.yaml"))["nodes"] if x["role"]=="controlplane"][0];print(n.get("cluster_endpoint") or ("https://%s:6443" % n["address"]))')"
+talosctl gen config talos-poc "$CLUSTER_ENDPOINT" \
   --with-secrets "$SECRETS" \
   --talos-version "$VERSION" \
   --kubernetes-version "$(cat talos/kubernetes-version)" \

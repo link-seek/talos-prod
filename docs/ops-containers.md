@@ -44,7 +44,7 @@ gh workflow run grant-peer-access -R link-seek/talos-poc \
 
 | 缺口 | 影响 | 处理 |
 |---|---|---|
-| ~~`talosctl` 二进制不在镜像内~~ **已解决（2026-12-09）** | 有 talosconfig 但无法执行 Talos 操作 | 已烘入 `opencode-tools-bin`（`ARG TALOSCTL_VERSION=1.14.7`，与 A/B 集群 Talos 同版），随 initContainer 进 PATH；digest pin 在 `apps-adopted/opencode/deployment.yaml` |
+| ~~`talosctl` 二进制不在镜像内~~ **已解决（2026-12-09）** | 有 talosconfig 但无法执行 Talos 操作 | 已烘入 `opencode-tools-bin`（`ARG TALOSCTL_VERSION=1.14.9`（2026-12-30 由 1.14.7 提升，对齐 A 集群 Talos v1.14.9；镜像随下次 `bake-tools` 发版生效，digest pin 在维护窗口更新）），随 initContainer 进 PATH；digest pin 在 `apps-adopted/opencode/deployment.yaml` |
 | 该容器同时是日常 tools 容器 | 跑第三方代码时可能接触 B admin | 已加注 `ops.link-seek/role=ops-container` 与 `holds`；建议后续拆成独立 ops 容器 |
 
 ## 5. 审批与审计

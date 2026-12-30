@@ -19,11 +19,11 @@
 |---|---|---|---|---|---|
 | `host-192-168-1-76` | control-plane | 华为云 cn-north-9 / amd64 | `192.168.1.76` | `talos-poc-cp` | 集群 endpoint `https://192.168.1.76:6443`；兼 tailnet 子网路由 |
 | `talos-hw21` | control-plane | 华为云 cn-north-9 / amd64 | `192.168.1.21` | `talos-hw21` | |
-| `talos-hw41` | control-plane | 华为云 cn-north-9 / amd64 | `192.168.1.41` | `talos-hw41` | 2026-12-08 重装后入网链路待修（见 PR #212） |
+| `talos-hw41` | control-plane | 华为云 cn-north-9 / amd64 | `192.168.1.41` | `talos-hw41` | 2026-12-30 升级 v1.14.9（升级中 Longhorn iSCSI 卸载死锁，云侧 HARD 重启后恢复，见 `docs/runbooks/node-upgrade-stuck-rebooting.md`） |
 | `talos-nh6-3nd` | worker | OCI Tokyo / amd64 | `10.0.0.248` | `talos-poc-worker` | edge/出口层，`dedicated=egress:NoSchedule` |
 | `talos-edk-lpt` | worker | OCI Tokyo / arm64 | `10.0.0.166` | `talos-edk-lpt` | |
 | `talos-dxp-hrb` | worker | OCI Tokyo / arm64 | `10.0.0.68` | `talos-dxp-hrb` | |
-| `talos-ali-sz` | worker | 阿里云深圳 / amd64 | `172.30.185.26` | `talos-ali-sz` | 已在跑；声明补录在 PR #213（合入前 `nodes.yaml` 仍是 6 台） |
+| `talos-ali-sz` | worker | 阿里云深圳 / amd64 | `172.30.185.26` | `talos-ali-sz` | 声明已按实测并入 `nodes.yaml`（PR #213 已合，`node_cidr 172.30.176.0/20`、KubeSpan 端点 `120.77.76.20:51820`） |
 
 节点身份唯一真源是 [`talos/nodes.yaml`](talos/nodes.yaml)；表格只是便于阅读的快照，改节点先改 `nodes.yaml`。
 
@@ -146,6 +146,9 @@ gh workflow run talos-leave.yml --repo link-seek/talos-prod -f scope=node -f nod
 - [`docs/runbooks/a-self-breakglass.md`](docs/runbooks/a-self-breakglass.md)
 - [`docs/runbooks/node-rebuild.md`](docs/runbooks/node-rebuild.md)
 - [`docs/runbooks/rebuild-official.md`](docs/runbooks/rebuild-official.md)（节点层拆建；建集群走 `k8s-platform/clusters/prod`）
+- [`docs/runbooks/node-upgrade-stuck-rebooting.md`](docs/runbooks/node-upgrade-stuck-rebooting.md)（升级卡 `stage=rebooting`：Longhorn iSCSI 卸载死锁的判定与恢复）
+- [`docs/runbooks/ies-no-egress.md`](docs/runbooks/ies-no-egress.md)（无公网 IP 且 VPC 无 NAT 网关时 Talos 能验/不能验什么）
+- [`docs/runbooks/infisical-coldstart.md`](docs/runbooks/infisical-coldstart.md)、[`infisical-g6-retire.md`](docs/runbooks/infisical-g6-retire.md)、[`infisical-restore-drill.md`](docs/runbooks/infisical-restore-drill.md)（平台密钥管理配套）
 
 ## 原则
 

@@ -2,8 +2,8 @@
 
 | 项 | 状态 | 说明 / 需要什么 |
 |---|---|---|
-| 控制面 HA | ❌ 未做 | 单控制面 + 单 etcd，重启期间无法调度。需要再加 2 台节点（etcd quorum=3） |
-| 持久存储 | ❌ 未做 | 没有 StorageClass/CSI，有状态业务不能上。需要 Longhorn（`iscsi-tools`/`util-linux` 扩展）或云盘 CSI |
+| 控制面 HA | ✅ 已满足 | 3 个 control-plane（host-76/hw21/hw41），etcd quorum=3；逐台升级后健康验证通过 |
+| 持久存储 | ✅ 在用 | Longhorn v1.13（`iscsi-tools`/`util-linux` 扩展）：19 个卷（RWX/RWO 都有，erpnext/cognee/infisical/opencode 等） |
 | 跨云链路 | ⚠️ 10–20% 丢包 | 公网 UDP 跨境质量；要稳定需 VPN/专线，或回 L0 让 tailnet 兜底 |
 | ARM worker | ✅ 已加固 | 镜像含 tailscale 扩展、每台独立 key、KubeSpan 端点按节点；当前 `arm64:NoSchedule` 当容量储备 |
 | Talos CI | ✅ 已配 | `TS_OAUTH_CREDENTIALS`（`link-seek/tailnet@main` 入网）/`TALOSCONFIG_B64` 已配；`render --base` 仍需 base config secret |

@@ -12,7 +12,7 @@
 
 ## 集群现状（2026-12）
 
-- Kubernetes `v1.37.1`，Talos `v1.14.9`，单集群跨云（华为云 cn-north-9 + OCI Tokyo + 阿里云深圳）。
+- Kubernetes `v1.37.4`，Talos `v1.14.9`，单集群跨云（华为云 cn-north-9 + OCI Tokyo + 阿里云深圳）。
 - 3 个 control-plane 已满足 etcd 法定人数（3 节点），日常发布由 Flux 对账 `k8s-platform` 的 OCI 制品。
 
 | 节点 | 角色 | 位置 / 架构 | 内网 | tailnet 名 | 备注 |

@@ -122,7 +122,6 @@ jobs:
         run: |
           set -euo pipefail
           EP="${{ steps.meta.outputs.ep }}"
-          ROLE="${{ steps.meta.outputs.role }}"
           ARGS=()
           if [ -n "${IMAGE:-}" ]; then
             echo "== upgrade $NODE ($EP) image=$IMAGE =="
@@ -132,15 +131,10 @@ jobs:
             echo "NOTE: 官方支持路径：相邻 minor 的最新 patch；跨 minor 需逐级升级。"
             ARGS=(--talos-version "$(cat talos/version)")
           fi
-          if [ "$ROLE" = "worker" ]; then
-            echo "-- worker：先 kubectl drain，再升级（--drain=false，避免 worker 无 kubeconfig）"
-            kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=5m
-            talosctl -e "$EP" -n "$EP" upgrade "${ARGS[@]}" --drain=false --wait
-          else
-            talosctl -e "$EP" -n "$EP" upgrade "${ARGS[@]}" --wait
-          fi
-      - name: 等待 worker 回 Ready + uncordon
-        if: steps.meta.outputs.role == 'worker'
+          echo "-- 先 kubectl drain（runner 无法访问 cluster endpoint 192.168.1.76:6443，统一手动 drain）"
+          kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data --timeout=5m
+          talosctl -e "$EP" -n "$EP" upgrade "${ARGS[@]}" --drain=false --wait
+      - name: 等待节点回 Ready + uncordon
         run: |
           set -euo pipefail
           for i in $(seq 1 60); do
@@ -151,6 +145,10 @@ jobs:
           done
           kubectl get node "$NODE" -o wide
           kubectl uncordon "$NODE"
+      - name: 失败兜底 uncordon
+        if: failure()
+        run: |
+          kubectl uncordon "$NODE" 2>/dev/null || true
       - name: health（经 CP）
         run: |
           set -euo pipefail

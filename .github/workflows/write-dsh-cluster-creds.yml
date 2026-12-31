@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           kubectl -n infisical port-forward svc/infisical 18080:8080 >/tmp/pf.log 2>&1 &
-          for i in $(seq 1 40); do
+          for _ in $(seq 1 40); do
             curl -sf -m 3 http://127.0.0.1:18080/api/status >/dev/null && exit 0
             sleep 2
           done

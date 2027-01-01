@@ -39,8 +39,11 @@ jobs:
           chmod 600 ~/.talos/config
           CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" kubeconfig /tmp/admin.kubeconfig
-          chmod 600 /tmp/admin.kubeconfig
-          echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
+          # 保留 LAN server 给 DSH（ds h pod 与 CP 同 LAN）；workflow 用 retarget 后的 tailnet server。
+          cp /tmp/admin.kubeconfig /tmp/work.kubeconfig
+          bash talos/scripts/kubeconfig-retarget.sh /tmp/work.kubeconfig "https://${CP}:6443"
+          chmod 600 /tmp/admin.kubeconfig /tmp/work.kubeconfig
+          echo "KUBECONFIG=/tmp/work.kubeconfig" >> "$GITHUB_ENV"
       - name: port-forward Infisical
         run: |
           set -euo pipefail
